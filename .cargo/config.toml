@@ -1,0 +1,9 @@
+# Keep the same workspace entry points in local checks and GitHub Actions.
+[alias]
+rax-metadata = ["metadata", "--format-version", "1", "--locked"]
+rax-check = ["check", "--workspace", "--locked"]
+rax-fmt = ["fmt", "--all", "--check"]
+rax-clippy = ["clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"]
+rax-clippy-all = ["clippy", "--workspace", "--all-targets", "--all-features", "--locked", "--", "-D", "warnings"]
+rax-test = ["test", "--workspace", "--locked"]
+rax-coverage = ["llvm-cov", "--locked", "--branch", "--json", "--summary-only"]

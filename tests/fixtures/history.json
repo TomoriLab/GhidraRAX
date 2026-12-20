@@ -1,0 +1,217 @@
+[
+  {
+    "run_id": 17,
+    "source": "synthetic",
+    "fixture": "stack",
+    "arch": "AArch64",
+    "stop": "선택 끝",
+    "confirmed": 2,
+    "next_pc": "0x0000000000401008",
+    "address_space": "ram",
+    "byte_order": "little",
+    "elapsed_ms": null,
+    "mapped_bytes": null,
+    "limit_hit": null,
+    "registers": [
+      {
+        "name": "X1",
+        "entry": "0xffffffffffffffff",
+        "current": "0x0000000011223344",
+        "origin": "W1 쓰기 · 상위 32비트 0",
+        "mask": "0xffffffffffffffff",
+        "unknown": []
+      },
+      {
+        "name": "X0",
+        "entry": "0x0000000011223344",
+        "current": "0x0000000011223344",
+        "origin": "유지",
+        "mask": "0xffffffffffffffff",
+        "unknown": []
+      },
+      {
+        "name": "SP",
+        "entry": "0x0000000070000000",
+        "current": "0x0000000070000000",
+        "origin": "유지",
+        "mask": "0xffffffffffffffff",
+        "unknown": []
+      }
+    ],
+    "diagnostic": null,
+    "displayed": {
+      "명령 주소": "0x401004",
+      "명령 바이트": "e1 07 40 b9",
+      "명령어": "ldr w1, [sp, #4]",
+      "접근": "읽기 · 4 B",
+      "메모리 주소": "0x70000004",
+      "읽은 바이트": "44 33 22 11"
+    },
+    "steps": [
+      {
+        "pc": "0x0000000000401000",
+        "bytes": "e0 07 00 b9",
+        "op": "str w0, [sp, #4]",
+        "next": "0x0000000000401004",
+        "access": "쓰기 · 4 B",
+        "address": "0x0000000070000004",
+        "proof": "W0의 0x11223344를 스택에 44 33 22 11 순서로 썼습니다.",
+        "step": 1,
+        "kind": "observed",
+        "assumptions": []
+      },
+      {
+        "pc": "0x0000000000401004",
+        "bytes": "e1 07 40 b9",
+        "op": "ldr w1, [sp, #4]",
+        "next": "0x0000000000401008",
+        "access": "읽기 · 4 B",
+        "address": "0x0000000070000004",
+        "proof": "첫 단계에서 쓴 네 바이트를 W1으로 읽었습니다. X1의 상위 32비트가 0으로 바뀌었습니다.",
+        "step": 2,
+        "kind": "observed",
+        "assumptions": []
+      }
+    ]
+  },
+  {
+    "run_id": 16,
+    "source": "synthetic",
+    "fixture": "call",
+    "arch": "x86-64",
+    "stop": "선택 영역 이탈",
+    "confirmed": 1,
+    "next_pc": "0x0000000000401020",
+    "address_space": "ram",
+    "byte_order": "little",
+    "elapsed_ms": null,
+    "mapped_bytes": null,
+    "limit_hit": null,
+    "registers": [
+      {
+        "name": "RSP",
+        "entry": "0x0000000070000000",
+        "current": "0x000000006ffffff8",
+        "origin": "복귀 주소 저장",
+        "mask": "0xffffffffffffffff",
+        "unknown": []
+      }
+    ],
+    "diagnostic": null,
+    "displayed": {
+      "명령 주소": "0x401000",
+      "명령 바이트": "e8 1b 00 00 00",
+      "명령어": "call 0x401020",
+      "접근": "쓰기 · 8 B",
+      "메모리 주소": "0x6ffffff8",
+      "복귀 주소": "0x401005"
+    },
+    "steps": [
+      {
+        "pc": "0x0000000000401000",
+        "bytes": "e8 1b 00 00 00",
+        "op": "call 0x401020",
+        "next": "0x0000000000401020",
+        "access": "쓰기 · 8 B",
+        "address": "0x000000006ffffff8",
+        "proof": "RSP를 8만큼 줄이고 복귀 주소 0x401005를 저장했습니다. 목적지의 명령은 실행하지 않았습니다.",
+        "step": 1,
+        "kind": "observed",
+        "assumptions": []
+      }
+    ]
+  },
+  {
+    "run_id": 15,
+    "source": "synthetic",
+    "fixture": "zeroMissing",
+    "arch": "x86-64",
+    "stop": "입력 필요",
+    "confirmed": 0,
+    "next_pc": "0x0000000000401000",
+    "address_space": "ram",
+    "byte_order": "little",
+    "elapsed_ms": null,
+    "mapped_bytes": null,
+    "limit_hit": null,
+    "registers": [
+      {
+        "name": "RSP",
+        "entry": "0x0000000070000000",
+        "current": "0x0000000070000000",
+        "origin": "유지",
+        "mask": "0xffffffffffffffff",
+        "unknown": []
+      }
+    ],
+    "diagnostic": {
+      "reason": "missing_input",
+      "reg": "EDI",
+      "mask": "0x00000000",
+      "width": 32,
+      "unknown": [
+        [
+          0,
+          32,
+          "missing_input"
+        ]
+      ]
+    },
+    "displayed": {
+      "중단 주소": "0x401000",
+      "명령 바이트": "85 ff",
+      "명령어": "test edi, edi",
+      "미지정 입력": "EDI",
+      "확정 마스크": "0x00000000",
+      "사유": "missing_input"
+    },
+    "steps": []
+  },
+  {
+    "run_id": 14,
+    "source": "synthetic",
+    "fixture": "cmp_65",
+    "arch": "x86-64",
+    "stop": "검증 불일치",
+    "confirmed": 0,
+    "next_pc": "0x0000000000401000",
+    "address_space": "ram",
+    "byte_order": "little",
+    "elapsed_ms": null,
+    "mapped_bytes": null,
+    "limit_hit": null,
+    "registers": [
+      {
+        "name": "RAX",
+        "entry": "0x0000000000000065",
+        "current": "0x0000000000000065",
+        "origin": "유지",
+        "mask": "0xffffffffffffffff",
+        "unknown": []
+      }
+    ],
+    "diagnostic": {
+      "reason": "semantic_mismatch",
+      "expected": {
+        "AF": 0
+      },
+      "observed": {
+        "AF": 1
+      },
+      "initial": {
+        "AF": 1
+      },
+      "source": "cmp_65_0_1",
+      "status": "design_example"
+    },
+    "displayed": {
+      "중단 주소": "0x401000",
+      "명령 바이트": "83 f8 65",
+      "명령어": "cmp eax, 0x65",
+      "기대값": "AF = 0",
+      "실행기 관측": "AF = 1",
+      "사유": "semantic_mismatch"
+    },
+    "steps": []
+  }
+]

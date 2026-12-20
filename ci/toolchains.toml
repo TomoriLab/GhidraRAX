@@ -1,0 +1,71 @@
+# Only the test toolchain is installed at stage 0.
+[versions]
+node = "26.15.1"
+jacoco = "0.8.16"
+gradle = "9.8.0"
+gradle_sha256 = "bafd5ce9cfaea0fbccfdc8439a1ac42fbd4cd9c89dc9a988228d8a2639a58e6c"
+# Ubuntu 24.04 CI and the local Debian runner use different distributions.
+llvm_mc = ["18.1.3", "24.0.0"]
+libxml = ["20914", "21504"]
+
+[tools.jdk]
+version = "25.0.5.1+2"
+url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz"
+sha256 = "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0"
+
+[tools.actionlint]
+version = "1.7.12"
+url = "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz"
+sha256 = "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+
+[tools.shellcheck]
+version = "0.11.0"
+url = "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz"
+sha256 = "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"
+
+[tools.checkstyle]
+version = "14.5.0"
+url = "https://github.com/checkstyle/checkstyle/releases/download/checkstyle-14.5.0/checkstyle-14.5.0-all.jar"
+sha256 = "7c0244e749b5265b0ee0c5af17b9eedfe89cb67224b7b25403953d0fa98f2b01"
+
+[tools.jacoco_agent]
+url = "https://repo.maven.apache.org/maven2/org/jacoco/org.jacoco.agent/0.8.16/org.jacoco.agent-0.8.16-runtime.jar"
+sha256 = "37ae2f374ad77e85c59c6e5b46565226c3ac3cb460ac19de0bcb844ac2f43e33"
+
+[tools.jacoco_cli]
+url = "https://repo.maven.apache.org/maven2/org/jacoco/org.jacoco.cli/0.8.16/org.jacoco.cli-0.8.16-nodeps.jar"
+sha256 = "1f2a806225623fbd9f53d1ee0e42a6975323de0adebe01c12fc464ed147d756a"
+
+[reference]
+capstone = "5.0.9"
+capstone_module = "5.0.7"
+libcapstone_sha256 = "a0897f809e062bdb2a84a6aca71707648e1b9420949b549fe8946f612c22dc84"
+unicorn = "2.1.4"
+libunicorn_sha256 = "ddb196ec82b52e502c18e4a34478bf7b9f61c83c2ebaa95c74d8ded45a95da9c"
+qemu = "11.1.4"
+qemu_required_from = "7"
+host = "linux-x86_64"
+architectures = ["x86:LE:64:default", "AARCH64:LE:64:v8A"]
+abi = ["System V AMD64", "AAPCS64"]
+
+# Installation profiles are locked here, but need no product ZIP at stage 0.
+[hosts.official]
+ghidra = "12.2"
+jdk = "tools.jdk"
+archive = "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip"
+sha256 = "2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67"
+
+[hosts.debian]
+ghidra = "12.2+ds3-1"
+jdk = "29~3ea-1"
+[hosts.debian.archives]
+"ghidra_12.2+ds3-1_amd64.deb" = "75af6808a49d0061c99619037b50722db17fb17a3d8b76d8522100412ff04169"
+"libghidra-java_12.2+ds3-1_all.deb" = "4f266f1df4b10e4d5583745324709d261d6c6d1bb5a060a92e6269327d03f2ad"
+"ghidra-processors_12.2+ds3-1_all.deb" = "2b683847b1e97a99209503157676d2edfa537bfea70867f38a98c63fa9195e16"
+"openjdk-29-jdk-headless_29~3ea-1_amd64.deb" = "59068bbf78c6201850e9878ed39548b81bf83b900cd3aef291fb0a77fbb999c6"
+"openjdk-29-jre-headless_29~3ea-1_amd64.deb" = "fc1c4924c0aee3d5f72528f3b17c492cb56186552df744f250e752bd415b6662"
+[hosts.debian.installed]
+"Emulation.jar" = "22334d54ed72bab3ec9bedc89c737be27c625e62fc51ce37580b68f314724f1e"
+"x86-64.sla" = "de384b094f2a72cf0f91a9e5de4d171237b9fb39a21fcad916a32abeffed1e19"
+"ia.sinc" = "32a723931726561212b1f51c05d0d4324e880c4a49958e16bdc80e5066e98115"
+"AARCH64.sla" = "7d48076e27f5cd81d24be3dbbf21ea2e5cc3b84f9559e03e6446908d19f804c5"

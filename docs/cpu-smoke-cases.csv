@@ -1,0 +1,19 @@
+language_id,case,start_pc,code_bytes,register_seeds,decoded_instructions,completed_instructions,stop_reason,final_pc,observed,load_count,store_count
+x86:LE:64:default,taken,0x401000,0xb81000000083c02083f05583f8657410,RAX=0xffffffffffffffff|RSP=0x70000000,"MOV EAX,0x10 / ADD EAX,0x20 / XOR EAX,0x55 / CMP EAX,0x65 / JZ 0x00401020",5,completed,0x401020,RAX=0x65|ZF=1,0,0
+x86:LE:64:default,fallthrough,0x401000,0xb81000000083c02083f05583f8647410,RAX=0xffffffffffffffff|RSP=0x70000000,"MOV EAX,0x10 / ADD EAX,0x20 / XOR EAX,0x55 / CMP EAX,0x64 / JZ 0x00401020",5,completed,0x401010,RAX=0x65|ZF=0,0,0
+x86:LE:64:default,stack,0x401000,0x894424048b4c2404,RAX=0x11223344|RCX=0xffffffffffffffff|RSP=0x70000000,"MOV dword ptr [RSP + 0x4],EAX / MOV ECX,dword ptr [RSP + 0x4]",2,completed,0x401008,RCX=0x11223344|bytes[SP+4]=44 33 22 11,1,1
+x86:LE:64:default,zero0,0x401000,0x85ff7404,EDI=0x0|RSP=0x70000000,"TEST EDI,EDI / JZ 0x00401008",2,completed,0x401008,branches=1,0,0
+x86:LE:64:default,zero1,0x401000,0x85ff7404,EDI=0x1|RSP=0x70000000,"TEST EDI,EDI / JZ 0x00401008",2,completed,0x401004,branches=0,0,0
+x86:LE:64:default,zeroMissing,0x401000,0x85ff7404,RSP=0x70000000,"TEST EDI,EDI",0,missing_input,0x401000,EXECUTE_READ stopped by the probe,0,0
+x86:LE:64:default,clear,0x401000,0x31c0,RAX=0xffffffffffffffff|RSP=0x70000000,"XOR EAX,EAX",1,completed,0x401002,RAX=0,0,0
+x86:LE:64:default,indirect,0x401000,0xffe1,RCX=0x401020|RSP=0x70000000,JMP RCX,1,completed,0x401020,branches=1,0,0
+x86:LE:64:default,call,0x401000,0xe81b000000,RSP=0x70000000,CALL 0x00401020,1,completed,0x401020,RSP=0x6ffffff8|return=0x401005,0,1
+AARCH64:LE:64:v8A,taken,0x401000,0x0002805200800011a10a80520000014a1f94017160000054,sp=0x70000000|x0=0xffffffffffffffff,"mov w0,#0x10 / add w0,w0,#0x20 / mov w1,#0x55 / eor w0,w0,w1 / cmp w0,#0x65 / b.eq 0x00401020",6,completed,0x401020,x0=0x65|ZR=1,0,0
+AARCH64:LE:64:v8A,fallthrough,0x401000,0x0002805200800011a10a80520000014a1f90017160000054,sp=0x70000000|x0=0xffffffffffffffff,"mov w0,#0x10 / add w0,w0,#0x20 / mov w1,#0x55 / eor w0,w0,w1 / cmp w0,#0x64 / b.eq 0x00401020",6,completed,0x401018,x0=0x65|ZR=0,0,0
+AARCH64:LE:64:v8A,stack,0x401000,0xe00700b9e10740b9,sp=0x70000000|x0=0x11223344|x1=0xffffffffffffffff,"str w0,[sp, #0x4] / ldr w1,[sp, #0x4]",2,completed,0x401008,x1=0x11223344|bytes[SP+4]=44 33 22 11,1,1
+AARCH64:LE:64:v8A,zero0,0x401000,0x40000034,sp=0x70000000|w0=0x0,"cbz w0,0x00401008",1,completed,0x401008,branches=1,0,0
+AARCH64:LE:64:v8A,zero1,0x401000,0x40000034,sp=0x70000000|w0=0x1,"cbz w0,0x00401008",1,completed,0x401004,branches=0,0,0
+AARCH64:LE:64:v8A,zeroMissing,0x401000,0x40000034,sp=0x70000000,"cbz w0,0x00401008",0,missing_input,0x401000,EXECUTE_READ stopped by the probe,0,0
+AARCH64:LE:64:v8A,clear,0x401000,0x0000004a,sp=0x70000000|x0=0xffffffffffffffff,"eor w0,w0,w0",1,completed,0x401004,x0=0,0,0
+AARCH64:LE:64:v8A,indirect,0x401000,0x20001fd6,sp=0x70000000|x1=0x401020,br x1,1,completed,0x401020,branches=1,0,0
+AARCH64:LE:64:v8A,call,0x401000,0x08000094,sp=0x70000000|x30=0x1234,bl 0x00401020,1,completed,0x401020,x30=0x401004|sp=0x70000000,0,0

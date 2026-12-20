@@ -1,0 +1,269 @@
+name: Stage validation
+on:
+  workflow_call:
+    inputs:
+      event:
+        type: string
+        required: true
+      base:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  BASE_SHA: ${{ inputs.base }}
+  CHECK_EVENT: ${{ inputs.event }}
+
+jobs:
+  preflight:
+    name: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      receipt: ${{ steps.check.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+          python-version: '3.15.2'
+      - run: uv sync --locked --no-build
+      - name: Run preflight
+        id: check
+        run: ./scripts/sh/verify.sh preflight --github --event "$CHECK_EVENT" --base "$BASE_SHA" --ref "$GITHUB_REF"
+      - name: Save diagnostics
+        if: ${{ always() && steps.check.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preflight-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .ci-results/*.json
+            .ci-results/*.log
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  architecture:
+    name: architecture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: preflight
+    outputs:
+      receipt: ${{ steps.check.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+          python-version: '3.15.2'
+      - run: ./scripts/sh/bootstrap.sh architecture
+      - name: Run architecture
+        id: check
+        run: ./scripts/sh/check-architecture.sh --github --event "$CHECK_EVENT" --base "$BASE_SHA" --ref "$GITHUB_REF"
+      - name: Save diagnostics
+        if: ${{ always() && steps.check.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: architecture-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .ci-results/*.json
+            .ci-results/*.log
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  license-check:
+    name: license-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: preflight
+    outputs:
+      receipt: ${{ steps.check.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+          python-version: '3.15.2'
+      - run: ./scripts/sh/bootstrap.sh license-check
+      - name: Run license-check
+        id: check
+        run: ./scripts/sh/check-licenses.sh --github --event "$CHECK_EVENT" --base "$BASE_SHA" --ref "$GITHUB_REF"
+      - name: Save diagnostics
+        if: ${{ always() && steps.check.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: license-check-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .ci-results/*.json
+            .ci-results/*.log
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  lint:
+    name: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: preflight
+    outputs:
+      receipt: ${{ steps.check.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+          python-version: '3.15.2'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+      - name: Install system check tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libxml2-utils
+      - run: ./scripts/sh/bootstrap.sh lint
+      - name: Run lint
+        id: check
+        run: ./scripts/sh/lint.sh --github --event "$CHECK_EVENT" --base "$BASE_SHA" --ref "$GITHUB_REF"
+      - name: Save diagnostics
+        if: ${{ always() && steps.check.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lint-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .ci-results/*.json
+            .ci-results/*.log
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  verification-tests:
+    name: verification-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: preflight
+    outputs:
+      receipt: ${{ steps.check.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+          python-version: '3.15.2'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+      - name: Install system check tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libxml2-utils
+      - run: ./scripts/sh/bootstrap.sh verification-tests
+      - run: ./scripts/js/node_modules/.bin/playwright-core install-deps chromium firefox webkit
+      - name: Run verification-tests
+        id: check
+        run: ./scripts/sh/verify.sh verification-tests --github --event "$CHECK_EVENT" --base "$BASE_SHA" --ref "$GITHUB_REF"
+      - name: Save diagnostics
+        if: ${{ always() && steps.check.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verification-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .ci-results/*.json
+            .ci-results/*.log
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  semantic-checks:
+    name: semantic-checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: preflight
+    outputs:
+      receipt: ${{ steps.check.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+          python-version: '3.15.2'
+      - name: Install system check tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends llvm-18
+          echo "/usr/lib/llvm-18/bin" >> "$GITHUB_PATH"
+      - run: ./scripts/sh/bootstrap.sh semantic-checks
+      - name: Run semantic-checks
+        id: check
+        run: ./scripts/sh/check-semantics.sh --github --event "$CHECK_EVENT" --base "$BASE_SHA" --ref "$GITHUB_REF"
+      - name: Save diagnostics
+        if: ${{ always() && steps.check.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: semantic-checks-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .ci-results/*.json
+            .ci-results/*.log
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  quality-gate:
+    name: quality-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    if: ${{ always() }}
+    needs: [preflight, architecture, license-check, lint, verification-tests, semantic-checks]
+    env:
+      STAGE_NEEDS: ${{ toJSON(needs) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+          python-version: '3.15.2'
+      - run: uv sync --locked --no-build
+      - name: Run quality-gate
+        id: check
+        run: ./scripts/sh/verify.sh quality-gate --github --event "$CHECK_EVENT" --base "$BASE_SHA" --ref "$GITHUB_REF"
+      - name: Save diagnostics
+        if: ${{ always() && steps.check.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quality-gate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .ci-results/*.json
+            .ci-results/*.log
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7

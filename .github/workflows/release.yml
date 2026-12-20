@@ -1,0 +1,15 @@
+name: Release eligibility
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+# Stage zero only rehearses the fixture checks. No publishing token is requested.
+permissions:
+  contents: read
+
+jobs:
+  verification:
+    uses: ./.github/workflows/verify.yml
+    with:
+      event: ${{ github.event_name == 'push' && 'tag' || 'workflow_dispatch' }}

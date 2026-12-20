@@ -1,0 +1,11 @@
+case_id,language_id,code_bytes,instruction,operand_bits,length_bytes,route,source_rule,destination_effect,flags_written,flags_preserved,rust_calculations,ghidra_executions,java_applications
+x64_add_eax_ecx,x86:LE:64:default,0x01c8,"ADD EAX,ECX",32,2,rust_port,compute_all_add,zero_extend_eax_to_rax,SF|ZF|CF|OF|PF|AF,,1,0,1
+x64_sub_eax_ecx,x86:LE:64:default,0x29c8,"SUB EAX,ECX",32,2,rust_port,compute_all_sub,zero_extend_eax_to_rax,SF|ZF|CF|OF|PF|AF,,1,0,1
+x64_add_rax_rcx,x86:LE:64:default,0x4801c8,"ADD RAX,RCX",64,3,rust_port,compute_all_add,write_rax,SF|ZF|CF|OF|PF|AF,,1,0,1
+x64_sub_rax_rcx,x86:LE:64:default,0x4829c8,"SUB RAX,RCX",64,3,rust_port,compute_all_sub,write_rax,SF|ZF|CF|OF|PF|AF,,1,0,1
+x64_cmp_eax_ecx,x86:LE:64:default,0x39c8,"CMP EAX,ECX",32,2,rust_port,compute_all_sub,preserve_rax,SF|ZF|CF|OF|PF|AF,,1,0,1
+x64_cmp_eax_65,x86:LE:64:default,0x83f865,"CMP EAX,0x65",32,3,rust_port,compute_all_sub,preserve_rax,SF|ZF|CF|OF|PF|AF,,1,0,1
+x64_cmp_eax_64,x86:LE:64:default,0x83f864,"CMP EAX,0x64",32,3,rust_port,compute_all_sub,preserve_rax,SF|ZF|CF|OF|PF|AF,,1,0,1
+x64_add_eax_20,x86:LE:64:default,0x83c020,"ADD EAX,0x20",32,3,rust_port,compute_all_add,zero_extend_eax_to_rax,SF|ZF|CF|OF|PF|AF,,1,0,1
+a64_eor_w0_w0_w1,AARCH64:LE:64:v8A,0x0000014a,"EOR W0,W0,W1",32,4,rust_port,fold_xor,zero_extend_w0_to_x0,,NZCV,1,0,1
+a64_eor_w0_w0_w0,AARCH64:LE:64:v8A,0x0000004a,"EOR W0,W0,W0",32,4,rust_port,fold_xor/fold_xx_to_i,zero_x0_same_source,,NZCV,1,0,1

@@ -1,0 +1,121 @@
+ci_gate_stage = "0"
+modules = []
+languages = []
+required_jobs = ["preflight", "architecture", "license-check", "lint", "verification-tests", "semantic-checks", "quality-gate"]
+required_files = [
+    ".github/workflows/ci.yml", ".github/workflows/verify.yml", ".github/workflows/release.yml",
+    "scripts/sh/verify.sh", "scripts/sh/bootstrap.sh", "scripts/sh/lint.sh", "scripts/sh/check-version.sh", "scripts/sh/check-architecture.sh",
+    "scripts/sh/check-licenses.sh", "scripts/sh/check-semantics.sh", "ci/architecture.toml", "ci/toolchains.toml",
+    "ci/third-party.toml", "scripts/js/package-lock.json", "pyproject.toml", "uv.lock",
+    "README.md", "AGENTS.md", "docs/stage-0.ko.md", "docs/implementation-plan.ko.md", "docs/ui-preview.ko.html", "docs/ui-run-history.ko.html",
+    "docs/engine-port-matrix.csv", "docs/cpu-smoke-cases.csv", "assets/ghidrarax.svg",
+    "rust-toolchain.toml", ".cargo/ci.toml", ".cargo/config.toml", ".python-version",
+    "scripts/js/package.json", "scripts/js/links.mjs", "scripts/java/ArchiveMetadata.java", "ci/checkstyle.xml",
+    "ci/readme.markdownlint-cli2.jsonc", "ci/plan.markdownlint-cli2.jsonc", "scripts/python/__main__.py",
+]
+required_tests = [
+    "tests/python/test_entrypoints.py", "tests/python/test_policy.py", "tests/python/test_architecture.py",
+    "tests/python/test_version.py", "tests/python/test_red.py", "tests/python/test_coverage.py", "tests/python/test_licenses.py",
+    "tests/python/test_semantics.py", "tests/python/test_lint.py", "tests/python/test_desktop.py", "tests/js/ui.mjs",
+    "tests/fixtures/step-values.csv", "tests/fixtures/smoke.toml", "tests/fixtures/history.json", "tests/python/projects.py",
+]
+
+[inputs]
+"tests/fixtures/history.json" = "807badb536b6d74fd41632383274594b997dd7cd09850bad25c028e81517a815"
+"docs/engine-port-matrix.csv" = "62a776ca0b7d06d602641319ee4b9beeecf65d8f0635f474e0f3652599e4acb1"
+"docs/cpu-smoke-cases.csv" = "44d237cf06a83882dbbb644351e26f6b34ebefa8c0402f39bd5406b4fd6c1bbb"
+"tests/fixtures/step-values.csv" = "823ab87bed0dac1cd434500ceb6577fa71061fba43550990883abfefc5907ae3"
+"tests/fixtures/smoke.toml" = "4eb975c62e645c229ae4def0d0d08fda633569949552def6cd8291fdb012a758"
+"ci/third-party.toml" = "a56e9d974950ef015c24c5bf9c3791f9fda65934ebcffb0b716ea14ba4c21d4a"
+"ci/toolchains.toml" = "c74cc8ea0cd090157cd2d004490a2a17220f530be595402c58a14ebab99eb596"
+
+# Each rule is review data. Runtime support must be extracted independently.
+[ports]
+x64_add_eax_ecx = { language_id = "x86:LE:64:default", code_bytes = "0x01c8", operand_bits = "32", source_rule = "compute_all_add", destination_effect = "zero_extend_eax_to_rax", route = "rust_port", rule_version = 1 }
+x64_sub_eax_ecx = { language_id = "x86:LE:64:default", code_bytes = "0x29c8", operand_bits = "32", source_rule = "compute_all_sub", destination_effect = "zero_extend_eax_to_rax", route = "rust_port", rule_version = 1 }
+x64_add_rax_rcx = { language_id = "x86:LE:64:default", code_bytes = "0x4801c8", operand_bits = "64", source_rule = "compute_all_add", destination_effect = "write_rax", route = "rust_port", rule_version = 1 }
+x64_sub_rax_rcx = { language_id = "x86:LE:64:default", code_bytes = "0x4829c8", operand_bits = "64", source_rule = "compute_all_sub", destination_effect = "write_rax", route = "rust_port", rule_version = 1 }
+x64_cmp_eax_ecx = { language_id = "x86:LE:64:default", code_bytes = "0x39c8", operand_bits = "32", source_rule = "compute_all_sub", destination_effect = "preserve_rax", route = "rust_port", rule_version = 1 }
+x64_cmp_eax_65 = { language_id = "x86:LE:64:default", code_bytes = "0x83f865", operand_bits = "32", source_rule = "compute_all_sub", destination_effect = "preserve_rax", route = "rust_port", rule_version = 1 }
+x64_cmp_eax_64 = { language_id = "x86:LE:64:default", code_bytes = "0x83f864", operand_bits = "32", source_rule = "compute_all_sub", destination_effect = "preserve_rax", route = "rust_port", rule_version = 1 }
+x64_add_eax_20 = { language_id = "x86:LE:64:default", code_bytes = "0x83c020", operand_bits = "32", source_rule = "compute_all_add", destination_effect = "zero_extend_eax_to_rax", route = "rust_port", rule_version = 1 }
+a64_eor_w0_w0_w1 = { language_id = "AARCH64:LE:64:v8A", code_bytes = "0x0000014a", operand_bits = "32", source_rule = "fold_xor", destination_effect = "zero_extend_w0_to_x0", route = "rust_port", rule_version = 1 }
+a64_eor_w0_w0_w0 = { language_id = "AARCH64:LE:64:v8A", code_bytes = "0x0000004a", operand_bits = "32", source_rule = "fold_xor/fold_xx_to_i", destination_effect = "zero_x0_same_source", route = "rust_port", rule_version = 1 }
+
+# Every required control runs under its owning job. Skips are failures.
+[suites]
+architecture = [
+    "BoundaryTests.test_real_rust_declarations_and_renames",
+    "BoundaryTests.test_isolated_java_and_internal_edges",
+    "BoundaryTests.test_deep_dependencies_and_cycle",
+    "BoundaryTests.test_java_packages_cannot_escape_the_class_inventory",
+    "BoundaryTests.test_java_package_does_not_depend_on_source_location",
+]
+coverage = [
+    "CoverageTests.test_real_rust_branch",
+    "CoverageTests.test_real_java_branch",
+    "CoverageTests.test_empty_or_absent",
+]
+desktop = [
+    "DesktopTests.test_identity_and_history",
+    "DesktopTests.test_exactly_four_environments",
+    "DesktopTests.test_limit_is_bytes",
+]
+entrypoints = [
+    "EntryPoints.test_base_revision_is_full_length",
+    "EntryPoints.test_required_files",
+    "EntryPoints.test_productless_dry_run",
+    "EntryPoints.test_tag_fails_before_packaging",
+    "EntryPoints.test_rejection_replaces_previous_pass",
+    "EntryPoints.test_required_check_uses_the_reusable_job_context",
+]
+licenses = [
+    "LicenseTests.test_pending_is_not_shippable",
+    "LicenseTests.test_simulated_static_distribution",
+]
+lint = [
+    "LintTests.test_required_inventory",
+    "LintTests.test_shell_and_workflow",
+    "LintTests.test_docs_html_and_assets",
+    "LintTests.test_java_controls",
+    "LintTests.test_rust_controls",
+]
+policy = [
+    "PolicyTests.test_rust_introduction_does_not_require_a_zip",
+    "PolicyTests.test_cannot_downgrade_or_hide_code",
+    "PolicyTests.test_failure_or_omission_is_not_success",
+    "PolicyTests.test_selected_code_sets_minimum",
+    "PolicyTests.test_desktop_gate_only_at_release",
+    "ReceiptTests.test_receipts_are_bound_to_job_policy_and_implementation",
+    "ReceiptTests.test_missing_method_is_not_a_valid_suite",
+]
+red = [
+    "RedTests.test_skeleton_and_existing_behavior",
+    "RedTests.test_evidence_is_preserved",
+    "RedTests.test_compile_failure_and_mutated_inputs_are_not_red",
+    "RedTests.test_candidate_is_bound_to_both_histories",
+    "RedTests.test_real_merge_may_include_a_newer_base",
+    "RedTests.test_red_preserves_existing_assertions",
+    "RedTests.test_skeleton_must_be_compiled_by_selected_test",
+    "RedTests.test_only_the_designated_assertion_is_red",
+    "RedTests.test_compiled_but_unused_skeleton_cannot_certify_existing_code",
+]
+semantics = [
+    "TraceTests.test_per_step_counts_and_writes",
+    "TraceTests.test_flags_values_and_invalid_reports",
+    "TraceTests.test_masks_and_causes",
+    "TraceTests.test_memory_and_branch",
+    "TraceTests.test_inputs",
+    "TraceTests.test_port_output_contracts",
+    "TraceTests.test_rule_version_is_an_integer_in_the_manifest",
+    "TraceTests.test_contradictory_inputs",
+    "TraceTests.test_independent_provenance_is_required_even_on_matching_steps",
+    "TraceTests.test_add_immediate_exercises_zero_and_preserves_fixed_af",
+]
+version = [
+    "VersionTests.test_monotone_release",
+    "VersionTests.test_real_metadata",
+    "VersionTests.test_zip_receipts",
+    "VersionTests.test_version_metadata_cannot_override_cargo",
+    "VersionTests.test_jdk_property_and_manifest_scope",
+]

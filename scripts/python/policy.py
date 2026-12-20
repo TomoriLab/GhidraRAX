@@ -1,0 +1,303 @@
+"""Admission policy for the staged implementation and the final status check."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import lint, semantics
+from .common import ROOT, CheckError, files, require, run, sha256, toml
+
+STAGES = ("0", "1a", "1b", "2", "3", "4", "5", "6", "7", "8")
+BASE_JOBS = frozenset(
+    {
+        "preflight",
+        "architecture",
+        "license-check",
+        "lint",
+        "verification-tests",
+        "semantic-checks",
+        "quality-gate",
+    }
+)
+SUPPORTED = "0"
+VERIFICATION_SUITES = ("entrypoints", "policy", "version", "red", "coverage", "lint", "desktop")
+BROWSERS = ("chromium", "firefox", "webkit")
+
+
+def expected_counts(config):
+    """Recompute stage-zero denominators without reading any job's reported totals."""
+    suites = config["suites"]
+    require(
+        set(suites) == {*VERIFICATION_SUITES, "licenses", "architecture", "semantics"},
+        "unknown or missing test suite",
+    )
+    tests = {name: len(cases) for name, cases in suites.items()}
+    require(
+        all(
+            test_count > 0 and test_count == len(set(suites[key]))
+            for key, test_count in tests.items()
+        ),
+        "empty or duplicate test inventory",
+    )
+    verification = {key: tests[key] for key in VERIFICATION_SUITES}
+    for browser in BROWSERS:
+        verification[browser + ".views"] = 2 * 18
+        verification[browser + ".layouts"] = 2 * 10 * 2
+        verification[browser + ".exports"] = 4
+    encodings = {}
+    for case, rule in config["ports"].items():
+        # One extra low-word wrap vector for ADD EAX,0x20. All flag seeds are required.
+        x86 = rule["language_id"] == "x86:LE:64:default"
+        pairs = 9 if rule["code_bytes"] == "0x83c020" else 8
+        encodings[case] = pairs * (64 if x86 else 16)
+    return {
+        "preflight": {
+            "files": len(config["required_files"]),
+            "tests": len(config["required_tests"]),
+        },
+        "architecture": {"architecture": tests["architecture"]},
+        "license-check": {
+            "ports": len(toml(ROOT / "ci/third-party.toml")["ports"]),
+            "licenses": tests["licenses"],
+        },
+        "lint": {key: len(paths) for key, paths in lint.targets().items()},
+        "verification-tests": verification,
+        "semantic-checks": {**encodings, "semantics": tests["semantics"]},
+    }
+
+
+def check_counts(name, actual, expected):
+    require(
+        isinstance(actual, dict) and actual.keys() == expected.keys(),
+        f"{name}: evidence inventory mismatch",
+    )
+    for key, value in expected.items():
+        require(
+            type(actual[key]) is int and value > 0 and actual[key] == value,
+            f"{name}: {key} expected {value} checks, observed {actual[key]!r}",
+        )
+    return sum(actual.values())
+
+
+@dataclass(frozen=True)
+class Stage:
+    name: str
+    languages: set[str]
+
+    @property
+    def rank(self) -> int:
+        require(self.name in STAGES, f"unknown stage {self.name!r}")
+        return STAGES.index(self.name)
+
+
+def stage_jobs(stage, languages, changes=False, event="local"):
+    rank = Stage(stage, languages).rank
+    jobs = set(BASE_JOBS)
+    if rank >= 1:
+        require(languages and languages <= {"rust", "java"}, "unknown or missing product language")
+        jobs.update(f"{lang}-tests" for lang in languages)
+        jobs.add("coverage")
+        if changes:
+            jobs.add("red-proof")
+    if rank >= 2:
+        require(languages == {"rust", "java"}, "ZIP requires both languages")
+        jobs.update({"integration", "package-smoke"})
+    if rank >= 3 and event in ("tag", "workflow_dispatch"):
+        jobs.add("desktop-acceptance")
+    return jobs
+
+
+def detect(paths: list[Path]) -> Stage:
+    languages = set()
+    packages = set()
+    for path in paths:
+        if path.parts[:2] == ("tests", "fixtures") or path == Path(
+            "scripts/java/ArchiveMetadata.java"
+        ):
+            continue
+        if path.suffix == ".rs" or path.name == "Cargo.toml":
+            languages.add("rust")
+            if path.parts[0] == "crates":
+                packages.add(path.parts[1])
+        if (
+            path.suffix in {".java", ".gradle"}
+            or path.name.endswith(".gradle.kts")
+            or path.parts[0] == "extension"
+        ):
+            languages.add("java")
+    if {"rax-ui", "rax-worker"} <= packages and "java" in languages:
+        return Stage("1b", languages)
+    return Stage("1a" if languages else "0", languages)
+
+
+def check_transition(base: Stage, candidate: Stage):
+    require(candidate.rank >= base.rank, f"stage downgrade: {base.name} -> {candidate.name}")
+    require(base.languages <= candidate.languages, "module language removed")
+
+
+def validate_gate(required: set[str], jobs: dict):
+    for job in sorted(required):
+        require(jobs.get(job) == "success", f"{job}: expected success, got {jobs.get(job)!r}")
+    require(not set(jobs) - required, "unclassified job in gate")
+
+
+def read_manifest(data: dict) -> Stage:
+    stage = Stage(data["ci_gate_stage"], set(data["languages"]))
+    mandatory = stage_jobs(stage.name, stage.languages)
+    require(set(data["required_jobs"]) == mandatory, "stage and required_jobs differ")
+    require(len(data["required_jobs"]) == len(mandatory), "duplicate required job")
+    require(
+        bool(data["required_files"]) and bool(data["required_tests"]), "empty file or test manifest"
+    )
+    paths = data["required_files"] + data["required_tests"]
+    require(len(set(paths)) == len(paths), "duplicate required file or test")
+    return stage
+
+
+def base_manifest(revision: str):
+    import tomllib
+
+    require(re.fullmatch("[a-f0-9]{40}(?:[a-f0-9]{24})?", revision), "invalid base SHA")
+    require(
+        run(["git", "rev-parse", "--verify", revision + "^{commit}"]).strip() == revision,
+        "expected full base SHA",
+    )
+    listing = run(["git", "ls-tree", "--name-only", revision, "ci/stage.toml"]).strip()
+    if not listing:
+        # The first pipeline may be introduced on a commit without a previous policy.
+        return None
+    return tomllib.loads(run(["git", "show", revision + ":ci/stage.toml"]))
+
+
+def preflight(event: str, ref: str = "", base: str = "", root: Path = ROOT) -> dict:
+    require(
+        event in {"local", "pull_request", "merge_group", "push", "tag", "workflow_dispatch"},
+        "unsupported event",
+    )
+    require(
+        not (event == "tag" or ref.startswith("refs/tags/")),
+        "publishing requires stage 2 or higher",
+    )
+    config = toml(root / "ci/stage.toml")
+    declared = read_manifest(config)
+    present = detect(files(root))
+    require(
+        declared.rank >= present.rank and declared.languages == present.languages,
+        f"stage {declared.name} hides product sources requiring {present.name}",
+    )
+    require(declared.name == SUPPORTED, "product checks are not installed for this stage")
+    if event in ("pull_request", "merge_group"):
+        require(base, "missing protected base SHA")
+    changed_inputs = []
+    if base and not (event == "push" and base in ("0" * 40, "0" * 64)):
+        prior = base_manifest(base)
+        if prior is not None:
+            check_transition(read_manifest(prior), declared)
+            for key in ("required_files", "required_tests", "modules", "ports", "inputs"):
+                require(set(prior[key]) <= set(config[key]), f"protected {key} removed")
+            for name, methods in prior["suites"].items():
+                require(
+                    set(methods) <= set(config["suites"].get(name, ())),
+                    f"{name}: mandatory tests removed",
+                )
+            changed_inputs = sorted(
+                key
+                for key, digest in config["inputs"].items()
+                if prior["inputs"].get(key) != digest
+            )
+            if changed_inputs:
+                print("Changed verification inputs:", ", ".join(changed_inputs))
+            for port, contract in prior["ports"].items():
+                require(
+                    json.dumps(config["ports"][port], sort_keys=True)
+                    == json.dumps(contract, sort_keys=True),
+                    f"{port}: protected contract changed",
+                )
+    require(not config["modules"], "stage 0 has no product modules")
+    require(len(config["ports"]) == 10, "expected ten required encodings")
+    for name in config["required_files"] + config["required_tests"]:
+        path = root / name
+        require(
+            path.is_file()
+            and not path.is_symlink()
+            and path.stat().st_size
+            and path.resolve().is_relative_to(root.resolve()),
+            f"missing or invalid input: {name}",
+        )
+    for name, digest in config["inputs"].items():
+        require(sha256(root / name) == digest, f"input hash mismatch: {name}")
+    semantics.port_rows(root)
+    semantics.verify_smoke(semantics.smoke_rows(root), root=root, decode=False)
+    return {
+        "changed_inputs": changed_inputs,
+        "stage": declared.name,
+        "jobs": sorted(BASE_JOBS),
+        "coverage": "unmeasured",
+        "publication": "blocked",
+        "product_zip": False,
+        "event": event,
+        "files": len(config["required_files"]) + len(config["required_tests"]),
+        "not_applicable": {
+            "product": "stage 0 has no product modules or installation ZIP",
+            "desktop-acceptance": "requires release rehearsal or tag at stage 2+",
+        },
+    }
+
+
+def check_receipts(needs, revision, event):
+    config = toml(ROOT / "ci/stage.toml")
+    stage = read_manifest(config)
+    require(stage.name == SUPPORTED, "wrong gate stage")
+    planned = expected_counts(config)
+    expected = BASE_JOBS - {"quality-gate"}
+    require(
+        isinstance(needs, dict) and all(isinstance(v, dict) for v in needs.values()),
+        "malformed job results",
+    )
+    validate_gate(expected, {k: v.get("result") for k, v in needs.items()})
+    for name in sorted(expected):
+        try:
+            item = json.loads(needs[name]["outputs"]["receipt"])
+        except (ValueError, KeyError, TypeError) as error:
+            raise CheckError(f"{name}: missing or malformed receipt") from error
+        require(
+            isinstance(item, dict) and item.get("result") == "success",
+            f"{name}: unsuccessful or malformed evidence",
+        )
+        require(
+            item.get("job") == name
+            and item.get("revision") == revision
+            and item.get("stage") == SUPPORTED,
+            f"{name}: wrong SHA, job or stage",
+        )
+        require(
+            item.get("event") == event
+            and item.get("publication") == "blocked"
+            and item.get("coverage") == "unmeasured"
+            and item.get("product_zip") is False,
+            f"{name}: invalid policy result",
+        )
+        total = check_counts(name, item.get("counts"), planned[name])
+        require(
+            type(item.get("count")) is int and item["count"] == total,
+            f"{name}: expected {total} checks, got {item.get('count')!r}",
+        )
+        if name == "preflight":
+            require(
+                item.get("jobs") == sorted(BASE_JOBS)
+                and type(item.get("files")) is int
+                and item["files"] == total,
+                "preflight: required job or file inventory mismatch",
+            )
+        require(
+            item.get("manifest") == sha256(ROOT / "ci/stage.toml"), f"{name}: different manifest"
+        )
+    require(
+        event != "tag" and not os.getenv("GITHUB_REF", "").startswith("refs/tags/"),
+        "publication blocked at stage 0",
+    )
+    return len(expected)

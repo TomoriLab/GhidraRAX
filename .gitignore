@@ -1,0 +1,8 @@
+/.ci-tools/
+/.ci-results/
+/scripts/js/node_modules/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+/target/
+/.venv/

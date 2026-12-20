@@ -1,0 +1,1151 @@
+<!doctype html>
+<html lang="ko" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>GhidraRAX · 하이브리드 UI 시안</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%20viewBox%3D%220%200%20128%20128%22%20role%3D%22img%22%20aria-label%3D%22GhidraRAX%20small%20icon%22%3E%0A%20%20%3Cstyle%3E%40media(prefers-color-scheme%3Adark)%7Bpath%3Afirst-of-type%7Bfill%3A%23C78191%7D%7D%3C%2Fstyle%3E%0A%20%20%3Ctitle%3EGhidraRAX%20small%20icon%3C%2Ftitle%3E%0A%20%20%3Cdesc%3EA%20red%20dragon%20with%20an%20open%20jaw%2C%20enlarged%20eye%20and%20gold%20underside.%3C%2Fdesc%3E%0A%20%20%3Cpath%20fill%3D%22%23A84151%22%20d%3D%22M10%2086C-1%2072%203%2060%2016%2054L30%2048L43%2023L56%2022C70%206%2087%202%20109%204L89%2015L119%2020L105%2025C118%2035%20125%2050%20125%2067C125%20100%2098%20125%2065%20125C42%20125%2024%20114%2012%2098C32%20106%2048%20107%2064%20102C88%2094%2099%2072%2089%2056L77%2049L64%2060L50%2096L23%2084L38%2082L44%2068L38%2057L30%2070L23%2065L16%2077L13%2073Z%22%2F%3E%0A%20%20%3Cpath%20fill%3D%22%23DEAB89%22%20d%3D%22M12%2098C34%20120%2067%20119%2085%20102C104%2085%20106%2059%2077%2049L89%2056C99%2072%2088%2094%2064%20102C48%20107%2032%20106%2012%2098Z%22%2F%3E%0A%20%20%3Cpath%20fill%3D%22%23FAF5E3%22%20d%3D%22M36%2046L58%2026L54%2042Z%22%2F%3E%0A%3C%2Fsvg%3E%0A">
+<style>
+:root {
+  /* Keep this subset of the uchū pastel palette local for offline review.
+     Source: https://uchu.style/pastel.html by NetOperator Wibby. */
+  --uchu-blue-1: oklch(0.9 0.028 261);
+  --uchu-blue-2: oklch(0.8 0.048 260);
+  --uchu-blue-7: oklch(0.44 0.1 261);
+  --uchu-blue-9: oklch(0.37 0.084 261);
+  --uchu-gray-1: oklch(0.96 0.004 287);
+  --uchu-gray-4: oklch(0.85 0.004 195);
+  --uchu-green-1: oklch(0.94 0.032 149);
+  --uchu-green-3: oklch(0.83 0.076 147);
+  --uchu-green-9: oklch(0.51 0.08 146);
+  --uchu-orange-1: oklch(0.94 0.02 55);
+  --uchu-orange-3: oklch(0.83 0.056 57);
+  --uchu-orange-4: oklch(0.78 0.076 55);
+  --uchu-orange-9: oklch(0.51 0.06 53);
+  --uchu-purple-1: oklch(0.89 0.028 304);
+  --uchu-purple-2: oklch(0.79 0.052 307);
+  --uchu-purple-5: oklch(0.46 0.128 303);
+  --uchu-purple-9: oklch(0.34 0.084 302);
+  --uchu-red-1: oklch(0.89 0.032 2);
+  --uchu-red-2: oklch(0.78 0.06 3);
+  --uchu-red-3: oklch(0.68 0.088 5);
+  --uchu-red-4: oklch(0.59 0.12 8);
+  --uchu-red-5: oklch(0.52 0.136 14);
+  --uchu-red-6: oklch(0.49 0.128 13);
+  --uchu-red-9: oklch(0.37 0.092 11);
+  --uchu-yang: oklch(0.994 0 0);
+  --uchu-yellow-1: oklch(0.97 0.024 94);
+  --uchu-yellow-5: oklch(0.88 0.084 92);
+  --uchu-yin: oklch(0.1438 0.007 256.88);
+  --uchu-yin-1: oklch(0.9187 0.003 264.54);
+  --uchu-yin-2: oklch(0.8461 0.004 286.31);
+  --uchu-yin-3: oklch(0.7689 0.004 247.87);
+  --uchu-yin-7: oklch(0.4387 0.005 271.3);
+  --uchu-yin-8: oklch(0.3502 0.005 236.66);
+  --uchu-yin-9: oklch(0.2511 0.006 258.36);
+  --font:"Pretendard","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;
+  --mono:"JetBrains Mono","Cascadia Code","D2Coding",ui-monospace,monospace;
+}
+:root[data-theme=light] {
+  color-scheme:light;
+  --brand-ink: var(--uchu-red-6);
+  --dragon: var(--uchu-red-5);
+  --dragon-small: var(--uchu-red-5);
+  --page: var(--uchu-gray-1);
+  --panel: var(--uchu-yang);
+  --bar: var(--uchu-gray-1);
+  --line: var(--uchu-yin-3);
+  --subline: var(--uchu-yin-1);
+  --ink: var(--uchu-yin-9);
+  --muted: var(--uchu-yin-7);
+  --sub: var(--uchu-yin-7);
+  --accent: var(--uchu-blue-7);
+  --active: color-mix(in srgb, var(--uchu-blue-1) 55%, var(--uchu-yang));
+  --ok: var(--uchu-green-9);
+  --warn: var(--uchu-orange-9);
+  --err: var(--uchu-red-6);
+  --missing: var(--uchu-purple-5);
+  --hover: var(--uchu-gray-1);
+  --reg: var(--uchu-yin-9);
+  --num: var(--uchu-yin-7);
+  --selected: var(--uchu-yang);
+  --btn: var(--uchu-blue-2);
+  --onbtn: var(--uchu-yin-9);
+  --focus: var(--uchu-blue-9);
+  --pcmark: var(--uchu-orange-3);
+  --markink: var(--uchu-yin-9);
+  --resultbg: var(--uchu-green-1);
+  --pcbg: var(--uchu-orange-1);
+  --inputbg: var(--uchu-purple-1);
+  --errorbg: var(--uchu-red-1);
+  --infobg: color-mix(in srgb, var(--uchu-blue-1) 40%, var(--uchu-yang));
+}
+:root[data-theme=dark] {
+  color-scheme:dark;
+  --brand-ink: var(--uchu-red-2);
+  --dragon: var(--uchu-red-4);
+  --dragon-small: var(--uchu-red-3);
+  --page: var(--uchu-yin);
+  --panel: var(--uchu-yin-9);
+  --bar: var(--uchu-yin-8);
+  --line: var(--uchu-yin-7);
+  --subline: var(--uchu-yin-8);
+  --ink: var(--uchu-yang);
+  --muted: var(--uchu-gray-4);
+  --sub: var(--uchu-yin-3);
+  --accent: var(--uchu-blue-2);
+  --active: var(--uchu-blue-9);
+  --ok: var(--uchu-green-3);
+  --warn: var(--uchu-orange-3);
+  --err: var(--uchu-red-2);
+  --missing: var(--uchu-purple-2);
+  --hover: var(--uchu-yin-8);
+  --reg: var(--uchu-gray-1);
+  --num: var(--uchu-yin-2);
+  --selected: var(--uchu-yin-9);
+  --btn: var(--uchu-blue-2);
+  --onbtn: var(--uchu-yin-9);
+  --focus: var(--uchu-yellow-5);
+  --pcmark: var(--uchu-orange-3);
+  --markink: var(--uchu-yin-9);
+  --resultbg: color-mix(in srgb, var(--uchu-green-9) 28%, var(--uchu-yin-9));
+  --pcbg: color-mix(in srgb, var(--uchu-orange-9) 30%, var(--uchu-yin-9));
+  --inputbg: color-mix(in srgb, var(--uchu-purple-9) 45%, var(--uchu-yin-9));
+  --errorbg: color-mix(in srgb, var(--uchu-red-9) 45%, var(--uchu-yin-9));
+  --infobg: color-mix(in srgb, var(--uchu-blue-9) 40%, var(--uchu-yin-9));
+}
+*{box-sizing:border-box}
+fieldset{margin:0;border:0;padding:0;min-inline-size:0}
+body{margin:0;color:var(--ink);background:var(--page);font:14px/1.45 var(--font);letter-spacing:-.01em}
+main{margin:0 auto;padding:20px 26px;max-width:1400px}
+button,select,input{font:inherit;color:inherit;min-height:32px;max-width:100%;border:1px solid var(--line);background:var(--panel);border-radius:4px;padding:5px 10px}
+button,select{cursor:pointer}
+button{font-weight:550;display:inline-flex;justify-content:center;align-items:center;gap:6px}
+button[disabled]{opacity:.45;cursor:default}
+select{font-weight:550;color:var(--ink);padding:5px 8px}
+.controls button{font-size:13px}
+.tools button{font:500 13px/1.4 var(--font)}
+.rowhead button{font-size:13px}
+button:enabled:hover,select:hover{background:var(--hover);border-color:var(--sub)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px;z-index:2}
+svg{height:16px;width:16px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+code,.mono,kbd,input{font:13px/1.5 var(--mono);font-variant-ligatures:none;letter-spacing:0;font-variant-numeric:tabular-nums}
+code{overflow-wrap:anywhere}
+h1,h2,h3,p{margin:0}
+h2{font-size:14px;font-weight:650}
+h3{font-size:15px;font-weight:650}
+.muted,small,label{color:var(--muted)}
+small{font-size:13px}
+.bar,.controls,.brand,.group,.status,.statusLine,.tools,.instructions,footer,.dockHeading,.detailHeading,.rowhead{display:flex;align-items:center;flex-wrap:wrap;gap:9px;min-width:0}
+header.bar{justify-content:space-between;gap:14px;margin-bottom:10px}
+.brand h1{font:750 22px/1.2 var(--font);letter-spacing:-.04em}
+.brand .logoButton{min-height:0;padding:0;border:0;gap:9px;font:inherit;letter-spacing:inherit;background:transparent}
+.brand .logoButton:hover{background:transparent}
+.brand .logoButton:hover .wordmark{box-shadow:0 1px currentColor}
+.wordmark strong{color:var(--brand-ink);font:800 21px/1 var(--mono);letter-spacing:-.075em;margin-left:1px}
+.brand .dragon{width:38px;height:38px;color:var(--dragon);stroke:none}
+.dockHeading .dockBrand{display:inline-flex;align-items:center;gap:5px}
+.dockBrand .dragon{color:var(--dragon-small);stroke:none;width:16px;height:16px}
+@media(max-width:420px){
+  .brand .dragon{width:30px;height:30px}
+  .brand .logoButton{gap:5px}
+  .brand h1,.wordmark strong{font-size:18px}
+}
+.brand small{border-left:1px solid var(--line);padding-left:12px;margin-left:3px}
+.controls label{display:flex;align-items:center;gap:7px;font-size:13px}
+.panel{border:1px solid var(--line);background:var(--panel);border-radius:5px;min-width:0}
+.dockHeading{min-height:38px;border-radius:4px 4px 0 0;background:var(--bar);border-bottom:1px solid var(--line);padding:7px 14px;gap:10px}
+.dockHeading>svg{color:var(--accent)}
+.spacer{flex:1}
+.tag{font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--ok);display:inline-flex;align-items:center;gap:4px}
+.tag svg{height:14px;width:14px;color:inherit}
+#partial{padding:8px 14px;border-bottom:1px solid var(--line);color:var(--muted);background:var(--bar)}
+#partial strong{color:var(--ink);padding-right:8px}
+.listing{margin-bottom:10px}
+.listingGrid{display:grid;grid-template-columns:58px 113px minmax(150px,1.05fr) minmax(226px,1.15fr) minmax(210px,1.4fr);padding:0 14px;align-items:center;gap:0 10px;min-height:31px}
+.listingGrid>*{min-width:0}
+.rowhead,.listingGrid.head,.traceHead{font:500 12px/1.3 var(--font);color:var(--muted);min-height:28px;border-bottom:1px solid var(--line);letter-spacing:.015em}
+#codeRows{padding-bottom:4px}
+.codeRow{font:13px/1.5 var(--mono);background:var(--selected);border-left:3px solid var(--line);padding-left:11px;letter-spacing:0}
+.address{color:var(--muted)}
+.codeRow .marker{display:flex;align-items:center;gap:4px;font:600 12px/1.2 var(--mono);color:var(--warn)}
+.note{color:var(--ok);overflow-wrap:anywhere}
+.traceRow .address,.codeRow .address{white-space:nowrap}
+.codeRow.external{border-color:transparent;background:var(--panel);color:var(--sub);border-top:1px dashed var(--line)}
+.codeRow.inspect{background:var(--active);border-left-color:var(--accent)}
+.codeRow.inspect .address{font-weight:700;color:var(--accent)}
+.codeRow.current{background:var(--pcbg);border-left-color:var(--warn)}
+.codeRow.current .address{color:var(--warn);font-weight:600}
+.codeRow.current .marker{font-weight:800}
+.codeRow .pcFlag{padding:1px 4px;border-radius:2px;background:var(--pcmark);color:var(--markink)}
+.codeRow.input .note{color:var(--missing);font-weight:700}
+.codeRow.related .address{border-bottom:1px dashed var(--accent);width:fit-content}
+.codeRow.related .note:after{content:"분기 근거";margin-left:10px;border-bottom:1px dashed currentColor;font:500 12px var(--font);color:var(--accent)}
+.codeRow.inspect .note{font-weight:650}
+.codeRow.current .note{color:var(--warn)}
+.codeRow.current.input .note{color:var(--missing)}
+.codeRow.inspect .marker{color:var(--accent)}
+.codeRow.inspect .marker:after{content:"◆";font-size:10px}
+#codeRows:focus-visible{outline-offset:-2px}
+
+.codeRow.isCursor .address{text-decoration:underline 2px;text-underline-offset:4px;color:var(--ink)}
+.marker .cursor{color:var(--ink);font-size:16px}
+.bytes{color:var(--sub)}
+.assembly{white-space:pre-wrap;overflow-wrap:anywhere}
+.op{color:var(--ink);font-weight:600}
+.reg{color:var(--reg)}
+.num{color:var(--num)}
+#lastLocation{font:12px var(--mono);color:var(--muted)}
+.dock{padding:9px 13px}
+.dock .tools{gap:5px}
+[aria-disabled=true]{cursor:default}
+.inline svg{width:13px;height:13px}
+.tools .primary svg{color:inherit}
+button.primary{background:var(--btn);color:var(--onbtn);border-color:transparent;font-weight:700}
+button.primary:enabled:hover{background:var(--btn);border-color:var(--accent)}
+button.primary:enabled:hover:active{box-shadow:inset 0 0 0 1px var(--accent)}
+button[aria-expanded=true]{color:var(--accent);background:var(--active);border-color:var(--accent)}
+#cancel:enabled{color:var(--err)}
+.status{border-bottom:1px solid var(--line);padding:9px 15px;min-height:47px}
+#state{display:inline-flex;font-weight:700;gap:7px;align-items:center;color:var(--ok)}
+#state[data-tone=warn]{color:var(--muted)}
+#state[data-tone=err],.error{color:var(--err)}
+#state[data-tone=info]{color:var(--accent)}
+#state[data-tone=missing],#inputs.needsValue #inputTitle{color:var(--missing)}
+#inputs.needsValue{border-left:3px solid var(--missing);padding-left:12px;background:var(--inputbg)}
+#inputs.needsValue input:not([aria-invalid=true]){border-color:var(--missing)}
+input::placeholder{color:var(--muted);opacity:1}
+#inputs.needsValue button.primary{background:var(--missing);color:var(--panel)}
+input#inputValue[aria-invalid=true]{border-color:var(--err)}
+#obsolete{border-left:3px solid var(--err);padding-left:12px;background:var(--errorbg)}
+#state[data-tone=err]:before,#state[data-tone=missing]:before{content:"!";display:grid;place-items:center;width:16px;height:16px;font:bold 12px var(--mono);border:1.5px solid currentColor;border-radius:3px}
+#state[data-tone=missing]:before{content:"?";border-radius:50%}
+#jumpPc{font-weight:650}
+.legend{font-size:12px;gap:6px;justify-content:flex-end}
+.toneBand .legend{max-width:100%}
+.legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;border-radius:3px;padding:3px 7px;font-weight:600}
+.legend i{font:700 12px var(--mono);font-style:normal}
+.legend span:nth-child(1){color:var(--accent);background:var(--active)}
+.legend span:nth-child(2){color:var(--warn);background:var(--pcbg)}
+.legend span:nth-child(3){color:var(--ok);background:var(--resultbg)}
+.legend span:nth-child(4){color:var(--missing);background:var(--inputbg)}
+.legend span:nth-child(5){color:var(--err);background:var(--errorbg)}
+.legend span:nth-child(n+4) i{display:grid;place-items:center;width:14px;height:14px;font-size:10px;border:1px solid currentColor;border-radius:3px}
+.legend span:nth-child(4) i{border-radius:50%}
+.toneBand{gap:8px;justify-content:space-between;min-height:28px;margin:0 1px 8px}
+.toneBand small{font-size:12px}
+.changeMark{font-weight:650;background:var(--resultbg);color:var(--ok);border-radius:2px;padding:0 2px}
+.unknown{color:var(--missing)}
+
+.statusLine{gap:15px}
+.statusLine>*{white-space:nowrap}
+.statusLine .next{color:var(--warn)}
+#count{color:var(--muted)}
+.inline{color:var(--accent);padding:2px 4px;margin:0;background:transparent;border-color:transparent;min-height:26px}
+.inline:enabled:hover{border-color:transparent;text-decoration:underline}
+#inputs,#compare{padding:12px 15px;border-bottom:1px solid var(--line);background:var(--infobg)}
+#inputForm{margin-top:10px;gap:8px;align-items:center;flex-wrap:wrap}
+#inputForm:not([hidden]){display:flex}
+#seeds{overflow-wrap:anywhere}
+#inputValue{width:140px}
+#inputError:not([hidden]){display:block;margin-top:6px}
+#compare strong{color:var(--ink)}
+#compare{color:var(--muted);padding-block:8px;overflow-wrap:anywhere;font-size:13px}
+#obsolete{padding:12px 15px 12px 12px;border-bottom:1px solid var(--line);color:var(--err)}
+.workspace{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);min-height:262px}
+.tracePane,.detailPane{min-width:0}
+.tracePane{border-right:1px solid var(--line)}
+.rowhead,.detailHeading{padding:8px 14px;justify-content:space-between;min-height:42px}
+.rowhead h2{color:var(--ink)}
+#emblemView{background:var(--panel);color:var(--ink);padding:18px;border:1px solid var(--line);border-radius:6px;width:min(420px,92vw);max-height:95vh}
+#emblemView::backdrop{background:rgb(6 11 18 / .64)}
+#emblemView svg{display:block;width:100%;height:auto;max-height:70vh;stroke:none;stroke-linejoin:miter;stroke-linecap:butt}
+#emblemView form{display:flex;justify-content:center;margin-top:16px}
+#emblemView button{min-width:76px}
+#state[data-tone=err] svg,#state[data-tone=missing] svg{display:none}
+.detailHeading{border-bottom:1px solid var(--line)}
+.detailHeading .mono{color:var(--accent)}
+.traceRow,.traceHead{display:grid;align-items:center;grid-template-columns:max(40px,2.4em) max(99px,5.5em) minmax(86px,1fr) minmax(110px,1fr);gap:10px;padding:0 14px}
+.traceHead{border-bottom-color:var(--subline);background:var(--bar)}
+.traceRow{user-select:none;cursor:pointer;font:13px/1.5 var(--mono);letter-spacing:0;padding-block:7px;border-bottom:1px solid var(--subline)}
+.traceRow>*{min-width:0;overflow-wrap:anywhere}
+.traceRow .n{color:var(--sub);white-space:nowrap}
+.traceRow:hover{background:var(--hover)}
+.traceRow[aria-selected=true]{background:var(--active);box-shadow:inset 3px 0 var(--accent)}
+.traceRow[aria-selected=true] .n{color:var(--accent)}
+.traceRow .summary{color:var(--ok)}
+#trace{position:relative;max-height:320px;overflow:auto}
+main[data-state=stale] .tag,main[data-state=stale] #range{color:var(--err)}
+main[data-state=stale] .workspace{--ok:var(--muted);--resultbg:var(--bar)}
+main[data-state=stale] #jumpPc{color:var(--muted);opacity:1}
+main[data-state=stale] .traceRow[aria-selected=true]{background:var(--bar);box-shadow:inset 3px 0 var(--muted)}
+main[data-state=stale] .listing .codeRow{background:var(--panel)}
+#trace:focus-visible{outline-offset:-2px}
+#trace:focus-visible [aria-selected=true]{outline:2px solid var(--focus);outline-offset:-2px}
+.empty{padding:30px 14px;color:var(--muted)}
+#detail{padding:13px 15px 15px}
+#detail h3{margin-bottom:9px;font:600 14px/1.4 var(--mono);overflow-wrap:anywhere}
+.reason{color:var(--muted);font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.diff{display:grid;grid-template-columns:minmax(62px,.8fr) minmax(0,1.45fr) max(16px,1.15em) minmax(0,1.45fr);column-gap:6px;align-items:center;padding:9px 0;border-bottom:1px solid var(--subline)}
+.diff.labels{font-size:12px;color:var(--muted);padding:6px 0}
+.diff code:last-child{color:var(--ok)}
+.path{display:grid;grid-template-columns:4px 1fr auto auto;gap:10px;align-items:center;padding:7px 9px 7px 0;min-height:34px;color:var(--muted);border-bottom:1px solid var(--subline)}
+.path:before{content:"";display:block;height:100%;background:var(--line)}
+.path.chosen{color:var(--ok);font-weight:600;background:var(--resultbg)}
+.path.chosen:before{background:var(--ok)}
+.path.chosen small{color:var(--ok)}
+.path.chosen>span:before{content:'✓ ';font-weight:700}
+.traceRow[aria-selected=true] .address{color:var(--accent)}
+#detail .reason + .path{margin-top:10px}
+#detail .reason:last-child{margin-top:12px}
+.cause{margin-top:10px;font-size:13px;text-align:left}
+.instructions{padding:9px 14px;justify-content:space-between;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+kbd{padding:0 4px;border-radius:3px;border:1px solid var(--line);font-size:11px;background:var(--bar);color:var(--ink)}
+footer{padding:12px 3px;color:var(--muted);font-size:12px;justify-content:space-between}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:1080px){
+  .listingGrid{grid-template-columns:46px 95px minmax(147px,1.1fr) minmax(172px,1.45fr) minmax(158px,1.35fr)}
+  .traceRow,.traceHead{grid-template-columns:max(28px,2.3em) max(79px,5.5em) minmax(0,1fr) minmax(90px,1fr);font-size:12px;gap:7px;padding-inline:10px}
+  main{padding:13px}
+  .codeRow{font-size:12px}
+  .workspace{grid-template-columns:minmax(0,1.18fr) minmax(0,1fr)}
+}
+@media(max-width:870px){
+  .workspace{grid-template-columns:1fr}
+  .tracePane{border-right:0;border-bottom:1px solid var(--line)}
+  .bytes{display:none}
+  .listingGrid{grid-template-columns:max(43px,3em) max(88px,5.5em) minmax(0,1fr) minmax(0,1fr);gap:6px}
+  .group,.controls{gap:7px}
+  .traceRow,.traceHead{grid-template-columns:max(33px,2.4em) max(88px,5.5em) minmax(0,1fr) minmax(0,1fr)}
+  .dock .tools{flex-basis:100%}
+  .statusLine{gap:10px}
+  #codeRows{min-height:0}
+}
+@media(max-width:560px){
+  main{padding:8px}
+  .legend{justify-content:flex-start}
+  .statusLine{max-width:100%}
+  .listingGrid{grid-template-columns:max(38px,3em) max(70px,5.3em) 1fr;padding-inline:8px;gap:4px}
+  .codeRow{padding-left:5px}
+  .listingGrid .note{display:none}
+  .traceHead,.traceRow{grid-template-columns:max(26px,2.2em) max(75px,5.45em) minmax(0,1fr)}
+  .traceHead .summary{display:none}
+  .traceRow .summary{grid-column:3;line-height:1.2}
+  .traceRow{row-gap:3px}
+  .tools button{padding-inline:8px}
+  .dockHeading,.status,.rowhead,.detailHeading{padding-inline:10px}
+  .brand small{font-size:12px}
+  .statusLine{gap:7px}
+  .status .spacer{display:none}
+  .controls button{min-height:32px}
+  .controls label{gap:4px}
+  .dock .tools button svg{display:none}
+  #detail{padding-inline:10px}
+  .instructions{line-height:1.8}
+  .diff{grid-template-columns:58px minmax(0,1fr) max(14px,1.15em) minmax(0,1fr)}
+  .path{grid-template-columns:3px 1fr auto;gap:6px}
+  .path small{display:none}
+}
+@media(forced-colors:active){
+  .traceRow[aria-selected=true],.codeRow.current,.path.chosen{outline:2px solid Highlight;outline-offset:-2px}
+  .codeRow.inspect{border-left:3px double Highlight}
+  .pcFlag{border:1px solid CanvasText}
+  #obsolete,#inputs.needsValue{border-left:3px solid CanvasText}
+  :focus-visible{outline:2px dashed Highlight}
+}
+/* The two surfaces resize independently, as they would in the desktop tool. */
+#workbench{display:grid;grid-template-columns:minmax(0,1.04fr) minmax(0,1fr);gap:18px;align-items:start}
+#workbench.single{grid-template-columns:minmax(0,1fr)}
+.toolWindow{min-width:0;container-type:inline-size}
+#hostPane{container-name:host;background:var(--bar);border:1px solid var(--line);border-radius:6px;padding:7px}
+#inspector{container-name:inspector;box-shadow:0 3px 11px rgb(0 0 0 / .07)}
+.windowTitle,.summaryActions,#lastChange{display:flex;flex-wrap:wrap;align-items:center;gap:9px;min-width:0}
+.windowTitle{min-height:46px;padding:6px 12px;background:var(--bar);border-bottom:1px solid var(--line);border-radius:5px 5px 0 0}
+.platform{font:650 12px/1.5 var(--mono);color:var(--accent);background:var(--active);padding:2px 7px;border-radius:3px}
+#inspector .platform{color:var(--ok);background:var(--resultbg)}
+#session,#runId{font-size:13px;font-variant-numeric:tabular-nums}
+#context{border-bottom:1px solid var(--line);padding:9px 14px;min-height:40px;font-size:13px}
+#sourceFile,.summaryTitle{overflow-wrap:anywhere}
+#inspectorStatus{font-size:13px;font-weight:600;color:var(--ok);font-variant-numeric:tabular-nums}
+.inspectorPC{color:var(--warn);font:600 12px/1.5 var(--mono);white-space:nowrap}
+#inspectorStatus[data-tone=missing]{color:var(--missing)}
+#inspectorStatus[data-tone=err]{color:var(--err)}
+#inspectorStatus[data-tone=info]{color:var(--accent)}
+#inspectorStatus[data-tone=warn]{color:var(--muted)}
+.compactResult{padding:12px 14px 10px}
+.summaryTitle{font-size:13px;font-weight:650}
+#lastChange{min-height:31px;justify-content:space-between;margin:3px 0 8px;color:var(--muted);font-size:13px}
+#lastChange code{color:var(--ink);white-space:pre-wrap}
+#lastChange strong{color:var(--ok);font-weight:600}
+.summaryActions{justify-content:space-between;border-top:1px solid var(--subline);padding-top:9px}
+#windowState{font-size:12px}
+#openInspector{font-size:13px;color:var(--accent);border-color:var(--accent)}
+#detach,#hideInspector{font-size:13px;min-height:28px}
+.windowNotice,.popupError{padding:9px 14px;font-size:13px}
+.windowNotice{background:var(--infobg);color:var(--accent);border-top:1px solid var(--line)}
+.popupError{background:var(--inputbg);color:var(--missing)}
+.standalone{max-width:none;padding:0}
+.standalone #inspector{border:0;min-height:100vh;border-radius:0}
+.standalone .windowTitle{border-radius:0}
+#hostPane>.windowTitle{border:0;min-height:38px;padding:0 7px 7px}
+#inspector #trace{max-height:clamp(230px,42vh,550px)}
+#inspector .traceRow .summary,#inspector .traceRow .assembly{min-width:0}
+#inspector .traceRow>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#inspector .traceRow{min-height:35px}
+#inspector .detailHeading{background:var(--bar)}
+@media(max-width:1120px){#workbench{grid-template-columns:minmax(0,1fr);gap:12px}}
+@container host (max-width:880px){
+ .listingGrid{grid-template-columns:max(40px,3em) max(85px,5.5em) minmax(0,1.1fr) minmax(0,1fr);gap:6px}
+ .bytes{display:none}
+ .dock .tools{flex-basis:100%}
+ .statusLine{gap:10px}
+ .codeRow{font-size:12.5px}
+ .status .spacer{display:none}
+ .status{justify-content:space-between}
+}
+@container host (max-width:540px){
+ .listingGrid{grid-template-columns:max(38px,3em) max(70px,5.3em) 1fr;padding-inline:8px;gap:4px}
+ .codeRow{padding-left:5px}
+ .listingGrid .note{display:none}
+ .dock .tools button svg{display:none}
+ .tools button{padding-inline:8px}
+ .dockHeading,.status,.compactResult{padding-inline:10px}
+ .statusLine{gap:7px}
+ #lastChange{display:grid;grid-template-columns:minmax(0,1fr)}
+ .summaryActions{gap:5px}
+}
+@container inspector (max-width:850px){
+ .workspace{grid-template-columns:minmax(0,1fr)}
+ .tracePane{border-right:0;border-bottom:1px solid var(--line)}
+ .traceRow,.traceHead{grid-template-columns:max(33px,2.4em) max(88px,5.5em) minmax(0,1.15fr) minmax(0,.95fr);font-size:12px;gap:7px;padding-inline:12px}
+ .detailPane{min-height:196px}
+ .instructions{font-size:12px;gap:5px}
+}
+@container inspector (max-width:505px){
+ .traceHead,.traceRow{grid-template-columns:max(26px,2.2em) max(75px,5.45em) minmax(0,1fr)}
+ .traceHead .summary{display:none}
+ .traceRow .summary{grid-column:3;line-height:1.2}
+ #inspector .traceRow{row-gap:3px}
+ .windowTitle{gap:6px}
+ .instructions{line-height:1.8}
+}
+
+
+</style>
+</head>
+<body>
+<svg aria-hidden="true" style="display:none" xmlns="http://www.w3.org/2000/svg">
+ <!-- The inline marks mirror assets/ghidrarax-mark*.svg so this preview works as a single file. -->
+ <symbol id="rax-dragon" viewBox="0 0 128 128" stroke="none">
+  <path fill="currentColor" d="M12 85C1 78 0 62 15 56L29 50C35 47 36 43 38 38L43 25L56 24C68 9 84 3 105 5L87 14C99 12 112 16 121 24L106 22C118 34 124 48 124 65C124 98 98 124 65 124C45 124 26 114 15 99C37 106 49 106 64 102C86 96 98 76 91 59C88 52 83 49 77 48L72 56L64 60L52 91Q50 96 45 94L24 85L39 84L44 69L40 58L36 60L32 70L28 65L21 68L16 78L13 73Q10 79 12 85Z"/>
+  <path fill="var(--uchu-red-9)" d="M43 25L56 24L38 42Z M40 58C46 51 55 49 62 52C54 51 48 55 46 60L49 68L42 87L24 85L39 84L44 69Z M77 48L71 30Q91 43 94 62Q88 50 77 48Z"/>
+  <path fill="var(--uchu-orange-4)" d="M15 99C39 116 64 116 83 103C102 90 109 54 77 48C83 49 88 52 91 59C98 76 86 96 64 102C49 106 37 106 15 99Z"/>
+  <path fill="var(--uchu-yellow-5)" d="M40 45L56 30L52 42Z M9 67L20 60L18 65Z M56 24Q76 2 105 5Q75 9 56 24Z"/>
+  <path fill="var(--uchu-orange-3)" d="M87 14Q106 11 121 24Q103 15 87 14Z"/>
+ </symbol>
+ <symbol id="rax-dragon-16" viewBox="0 0 128 128" stroke="none">
+  <path fill="currentColor" d="M10 86C-1 72 3 60 16 54L30 48L43 23L56 22C70 6 87 2 109 4L89 15L119 20L105 25C118 35 125 50 125 67C125 100 98 125 65 125C42 125 24 114 12 98C32 106 48 107 64 102C88 94 99 72 89 56L77 49L64 60L50 96L23 84L38 82L44 68L38 57L30 70L23 65L16 77L13 73Z"/>
+  <path fill="var(--uchu-orange-4)" d="M12 98C34 120 67 119 85 102C104 85 106 59 77 49L89 56C99 72 88 94 64 102C48 107 32 106 12 98Z"/>
+  <path fill="var(--uchu-yellow-1)" d="M36 46L58 26L54 42Z"/>
+ </symbol>
+ <symbol id="i-branch" viewBox="0 0 24 24"><path d="M5 19V5M5 13c8 0 14 1 14-8m-4 4 4-4 4 4M1 9l4-4 4 4"/><circle cx="5" cy="20" r="2" fill="currentColor"/></symbol>
+ <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 5h2m4 0h12M3 12h2m4 0h8M3 19h2m4 0h12"/></symbol>
+ <symbol id="i-run" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z" fill="currentColor"/></symbol>
+ <symbol id="i-step" viewBox="0 0 24 24"><path d="M4 5l11 7-11 7zM19 5v14"/></symbol>
+ <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1" fill="currentColor"/></symbol>
+ <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></symbol>
+ <symbol id="i-inputs" viewBox="0 0 24 24"><path d="M3 7h7m4 0h7M3 17h2m4 0h12"/><circle cx="12" cy="7" r="2.5"/><circle cx="7" cy="17" r="2.5"/></symbol>
+ <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></symbol>
+ <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
+ <symbol id="i-go" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+</svg>
+<main>
+ <header class="bar">
+  <div class="brand">
+   <h1><button class="logoButton" type="button" id="showEmblem" aria-haspopup="dialog" aria-controls="emblemView" aria-label="GhidraRAX 엠블럼 보기" title="엠블럼 보기">
+    <svg class="dragon" aria-hidden="true"><use href="#rax-dragon"/></svg>
+    <span class="wordmark">Ghidra<strong>RAX</strong></span>
+   </button></h1>
+   <small>Swing + GPUI · 화면 시안</small>
+  </div>
+  <div class="controls">
+   <label>대상<select id="arch"><option value="x64">x86-64</option><option value="a64">AArch64</option></select></label>
+   <label>사례<select id="scenario">
+     <option value="taken">조건 분기 · 성립</option><option value="fallthrough">조건 분기 · 불성립</option>
+     <option value="zeroMissing">입력 필요</option><option value="zero0">입력값 0</option><option value="zero1">입력값 1</option>
+     <option value="stack">스택 쓰기와 읽기</option><option value="clear">레지스터 초기화</option>
+     <option value="indirect">간접 분기</option><option value="call">직접 호출</option>
+   </select></label>
+   <button type="button" id="change">원본 변경 시험</button>
+   <button type="button" id="theme"><svg aria-hidden="true"><use href="#i-theme"/></svg><span>어두운 테마</span></button>
+  </div>
+ </header>
+ <div class="group toneBand">
+  <small>합성 명령어 · 두 창 미리보기</small>
+  <fieldset class="group legend" aria-label="색상 범례">
+   <span><i>◆</i>검토 단계</span><span><i>PC</i>실행 위치</span><span><i>✓</i>실행 결과</span><span><i>?</i>입력 필요</span><span><i>!</i>오류·무효</span>
+  </fieldset>
+ </div>
+
+ <div id="workbench">
+ <section id="hostPane" class="toolWindow" aria-label="Ghidra CodeBrowser와 Swing 패널">
+  <div class="windowTitle">
+   <span class="platform">Swing</span><h2>Ghidra CodeBrowser</h2>
+   <span class="spacer"></span><span class="muted" id="session"></span>
+  </div>
+ <section class="panel listing" aria-label="Listing 시안">
+  <div class="dockHeading">
+   <svg aria-hidden="true"><use href="#i-list"/></svg><h2>Listing</h2>
+   <span id="file" class="muted mono"></span>
+   <span class="spacer"></span><span id="lastLocation"></span>
+  </div>
+  <div class="listingGrid head" aria-hidden="true">
+   <span>위치</span><span>주소</span><span class="bytes">바이트</span><span>명령어</span><span class="note">실행 결과</span>
+  </div>
+  <div id="codeRows" tabindex="-1"></div>
+ </section>
+ <section class="panel" aria-label="GhidraRAX 하단 도킹 패널">
+  <div class="dockHeading dock">
+   <h2 class="dockBrand"><svg class="dragon" aria-hidden="true"><use href="#rax-dragon-16"/></svg>GhidraRAX</h2>
+   <span class="tag" title="게스트 메모리에만 기록"><svg aria-hidden="true"><use href="#i-lock"/></svg><span id="scopeLabel">게스트 실행</span></span>
+   <span id="range" class="mono"></span><span class="spacer"></span>
+   <fieldset class="tools" aria-label="실행 제어">
+    <button type="button" id="run" class="primary"><svg aria-hidden="true"><use href="#i-run"/></svg><span>Run</span></button>
+    <button type="button" id="step"><svg aria-hidden="true"><use href="#i-step"/></svg>Step</button>
+    <button type="button" id="cancel"><svg aria-hidden="true"><use href="#i-stop"/></svg>Cancel</button>
+    <button type="button" id="reset"><svg aria-hidden="true"><use href="#i-reset"/></svg>Reset</button>
+    <button type="button" id="openInputs" aria-expanded="false" aria-controls="inputs"><svg aria-hidden="true"><use href="#i-inputs"/></svg>Inputs</button>
+   </fieldset>
+  </div>
+  <div class="status">
+   <div class="statusLine"><span id="state"></span><span id="count"></span><span class="muted" id="activeSeed"></span></div>
+   <span class="spacer"></span>
+   <div class="statusLine"><span id="pcLabel">다음 PC</span><button type="button" class="inline next mono" id="jumpPc" title="표시한 PC로 Listing 이동"></button></div>
+  </div>
+  <div class="sr" id="announcement" role="status" aria-live="polite"></div>
+  <div id="partial" hidden><strong>부분 완료</strong>마지막으로 끝난 명령어까지 보존했습니다. Rerun은 처음부터 실행합니다.</div>
+  <div id="obsolete" hidden>
+   <div class="group"><strong>다시 분석 필요</strong><span>원본이 변경되어 이전 주소로 이동하거나 실행을 계속할 수 없습니다.</span>
+   <span class="spacer"></span><button type="button" id="reload">선택 다시 읽기</button></div>
+  </div>
+  <div id="inputs" hidden>
+   <div class="group"><strong id="inputTitle">초기 입력</strong><code id="seeds"></code><span class="spacer"></span><button type="button" id="closeInputs" class="inline">닫기</button></div>
+   <form id="inputForm" hidden novalidate>
+    <label for="inputValue" id="regLabel">입력값</label>
+    <input id="inputValue" maxlength="32" spellcheck="false" autocomplete="off" placeholder="0 또는 1" aria-describedby="inputHelp inputError">
+    <button type="submit" class="primary">입력 후 재실행</button>
+    <small id="inputHelp">이 시안에서는 0과 1을 재생합니다. 빈칸은 미지정입니다.</small>
+   </form>
+   <small id="inputError" class="error" role="alert" hidden></small>
+  </div>
+  <div class="compactResult">
+   <div class="summaryTitle">실행 요약</div>
+   <div id="lastChange"></div>
+   <div class="summaryActions">
+    <small id="windowState"></small>
+    <button type="button" id="openInspector" aria-controls="inspector">상세 보기</button>
+   </div>
+  </div>
+  <div class="popupError" id="popupError" role="status" hidden>새 창을 열 수 없습니다. 이 화면에서 기록을 계속 볼 수 있습니다.</div>
+ </section>
+ </section>
+
+ <section id="inspector" class="toolWindow panel" aria-label="GhidraRAX Inspector 상세 창">
+  <div class="windowTitle">
+   <span class="platform">GPUI</span><h2>GhidraRAX Inspector</h2><span class="spacer"></span>
+   <button type="button" id="detach" class="inline">창 분리<svg aria-hidden="true"><use href="#i-go"/></svg></button>
+   <button type="button" id="hideInspector" class="inline" aria-label="상세 창 닫기">닫기</button>
+  </div>
+  <div id="context" class="group">
+   <span id="sourceFile" class="mono"></span><span class="muted" id="inspectorArch"></span>
+   <span class="spacer"></span><strong id="inspectorStatus"></strong>
+  </div>
+  <div id="compare" hidden></div>
+  <div class="workspace">
+   <section class="tracePane" aria-labelledby="traceTitle">
+    <div class="rowhead"><div class="group"><h2 id="traceTitle">실행 기록</h2><span id="runId" class="muted"></span></div><button type="button" id="latest" class="inline">최신 단계</button></div>
+    <div class="traceHead" aria-hidden="true"><span>순번</span><span>주소</span><span>명령어</span><span class="summary">변경 요약</span></div>
+    <div id="trace" role="listbox" aria-label="실행 단계" aria-describedby="keyHelp" tabindex="0"></div>
+    <div id="empty" class="empty" hidden></div>
+   </section>
+   <section class="detailPane" aria-label="선택한 단계의 실행 결과">
+    <div class="detailHeading"><div class="group"><h2 id="detailTitle">단계 상세</h2><span class="mono" id="inspected"></span></div>
+     <button type="button" class="inline" id="goTo">Listing 이동<svg aria-hidden="true"><use href="#i-go"/></svg></button>
+    </div>
+    <div id="detail"></div>
+   </section>
+  </div>
+  <div class="windowNotice" id="navigationResult" role="status" hidden></div>
+  <div class="instructions"><span id="keyHelp"><kbd>↑</kbd> <kbd>↓</kbd> 기록 검토　<kbd>Enter</kbd> 또는 더블클릭으로 Listing 이동　<kbd>End</kbd> 최신 단계</span><span id="reviewState"></span></div>
+ </section>
+ </div>
+ <footer>
+  <span>Ghidra 12.2 · uchū pastel · 원본 프로그램을 수정하지 않습니다.</span>
+  <span>창 분리로 두 화면을 따로 배치할 수 있습니다.</span>
+ </footer>
+</main>
+<!-- Keep the outlined emblem in sync with assets/ghidrarax.svg. -->
+<dialog id="emblemView" aria-label="GhidraRAX 엠블럼">
+ <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="헤드폰을 쓴 독수리와 붉은 용 방패. GhidraRAX, Speculative Emulation.">
+  <circle cx="256" cy="256" r="252" fill="#253F6C" stroke="#FDFDFD" stroke-width="4"/>
+  <circle cx="256" cy="256" r="245" fill="none" stroke="#ACBFDD" stroke-width="2"/>
+  <circle cx="256" cy="256" r="191" fill="#FDFDFD" stroke="#D4DFF1" stroke-width="3"/>
+  <circle cx="256" cy="256" r="187" fill="none" stroke="#325189" stroke-width="2"/>
+  <g fill="none" stroke="#EBD697" stroke-width="4.5">
+    <path id="rax-coil" transform="translate(36.5 236) scale(.67) translate(-36 -241)" d="M36 241C30 232 27 232 24 232A9 9 0 0 0 24 250C28 250 32 246 36 241C42 232 45 232 48 232A9 9 0 0 1 48 250C44 250 40 246 36 241Z"/>
+    <use href="#rax-coil" x="439"/>
+  </g>
+  <!-- Outlined EB Garamond 12 Bold capitals keep the ring independent of local fonts. -->
+  <g transform="translate(256 256)" fill="#FDFDFD">
+    <path transform="rotate(-43.547)" d="M14.71-207.24C14.71-207.90 13.75-208.20 13.75-209.21L13.75-213.91C13.80-215.17 14.47-215.89 15.67-216.29C15.86-216.35 16.47-216.69 16.47-217.35C16.47-218.21 15.67-218.31 15.46-218.31C13.75-218.31 12.94-218.10 11.27-218.10C8.69-218.10 7.63-218.31 5.31-218.31C5.10-218.31 4.35-218.00 4.35-217.30C4.35-216.59 4.95-216.29 5.10-216.29C6.54-216.29 8.54-215.63 8.54-213.35L8.54-210.47C8.54-208.81 8.04-207.49 7.53-206.73C7.13-206.13 4.75-204.92 2.02-204.92C-2.68-204.92-8.39-210.52-8.39-219.87C-8.39-227.66-3.49-234.83 2.07-234.83C7.42-234.83 9.92-232.03 11.32-229.58C11.62-228.97 12.03-228.16 13.09-228.16C13.70-228.16 14.30-228.67 14.30-229.32C14.30-230.64 14.10-232.86 13.80-234.98C13.70-235.89 5.00-237.01 2.68-237.01C-6.72-237.01-16.02-229.32-16.02-219.22C-16.02-209.77-7.08-202.79 1.62-202.79C7.58-202.79 13.29-205.60 14.05-206.13C14.59-206.51 14.71-206.73 14.71-207.24Z"/>
+    <path transform="rotate(-31.338)" d="M14.53-208.65L14.53-231.29C14.53-233.11 15.03-234.23 16.80-234.68C17.61-234.88 18.02-235.14 18.02-235.79C18.02-236.40 17.31-236.50 16.55-236.50C13.97-236.50 13.52-236.35 11.80-236.35C9.68-236.35 8.46-236.50 5.89-236.50C5.13-236.50 4.47-236.40 4.47-235.79C4.47-235.14 4.83-234.88 5.63-234.68C7.40-234.23 8.36-232.96 8.36-231.29L8.36-221.74C8.36-221.39 8.31-221.29 8.16-221.29L-7.91-221.29C-8.16-221.29-8.36-221.39-8.36-221.59L-8.36-231.24C-8.36-233.06-7.35-234.23-5.58-234.68C-4.78-234.88-4.37-235.14-4.37-235.79C-4.37-236.40-5.03-236.50-5.79-236.50C-8.36-236.50-9.27-236.35-11.24-236.35C-13.16-236.35-13.97-236.50-16.55-236.50C-17.31-236.50-17.97-236.40-17.97-235.79C-17.97-235.14-17.56-234.88-16.75-234.68C-14.98-234.23-14.53-233.47-14.53-231.24L-14.53-208.60C-14.53-206.28-15.24-205.42-17.01-204.97C-17.81-204.76-18.22-204.61-18.22-203.95C-18.22-203.35-17.56-203.25-16.80-203.25C-14.28-203.25-13.32-203.50-11.29-203.50C-9.17-203.50-7.91-203.25-5.38-203.25C-4.62-203.25-4.02-203.35-4.02-203.95C-4.02-204.61-4.37-204.76-5.18-204.97C-6.80-205.37-8.36-206.99-8.36-208.91L-8.36-218.16C-8.36-218.51-8.57-218.56-8.21-218.56L8.21-218.56C8.62-218.56 8.36-218.36 8.36-217.95L8.36-208.45C8.36-206.48 7.10-205.37 5.58-204.97C4.78-204.76 4.37-204.61 4.37-203.95C4.37-203.35 5.03-203.25 5.79-203.25C8.36-203.25 9.32-203.50 11.29-203.50C13.22-203.50 14.07-203.25 16.65-203.25C17.41-203.25 18.07-203.35 18.07-203.95C18.07-204.61 17.66-204.76 16.85-204.97C15.08-205.42 14.53-206.28 14.53-208.65Z"/>
+    <path transform="rotate(-21.714)" d="M-3.06-231.19L-3.06-208.55C-3.06-206.33-4.42-205.42-6.19-204.97C-7.00-204.76-7.40-204.61-7.40-203.95C-7.40-203.35-6.80-203.25-6.04-203.25C-3.56-203.25-2.05-203.50 0.28-203.50C2.40-203.50 3.61-203.25 6.09-203.25C6.85-203.25 7.45-203.35 7.45-203.95C7.45-204.61 7.05-204.76 6.24-204.97C4.47-205.42 3.11-206.33 3.11-208.55L3.11-231.19C3.11-233.42 4.22-234.23 5.99-234.68C6.80-234.88 7.15-235.14 7.15-235.79C7.15-236.40 6.54-236.50 5.79-236.50C3.26-236.50 2.30-236.35 0.28-236.35C-1.90-236.35-3.11-236.50-5.63-236.50C-6.39-236.50-7.00-236.40-7.00-235.79C-7.00-235.14-6.59-234.88-5.79-234.68C-4.02-234.23-3.06-233.42-3.06-231.19Z"/>
+    <path transform="rotate(-12.466)" d="M-7.08-209.72L-7.08-232.05C-7.08-234.88-5.41-234.98-2.32-234.98C2.53-234.98 9.55-229.37 9.55-219.92C9.55-211.33 3.69-205.17-1.82-205.17C-4.50-205.17-7.08-205.82-7.08-209.72ZM-1.11-203.15C7.63-203.15 16.88-210.98 16.88-220.78C16.88-229.73 9.85-236.80-2.53-236.80C-3.74-236.80-8.34-236.40-10.31-236.40C-12.38-236.40-13.21-236.50-15.82-236.50C-16.58-236.50-17.18-236.45-17.18-235.84C-17.18-235.19-16.78-234.88-15.97-234.68C-14.20-234.23-13.24-233.42-13.24-231.14L-13.24-208.60C-13.24-206.33-14.20-205.42-15.97-204.97C-16.78-204.76-17.18-204.61-17.18-203.95C-17.18-203.35-16.58-203.25-15.82-203.25C-13.39-203.25-12.43-203.50-10.61-203.50C-7.02-203.50-2.02-203.15-1.11-203.15Z"/>
+    <path transform="rotate(-1.040)" d="M2.93-219.82C6.52-221.24 9.65-223.71 9.65-228.36C9.65-233.97 4.45-236.70-2.88-236.70C-5.81-236.70-6.77-236.45-8.69-236.45C-10.76-236.45-10.87-236.50-13.59-236.50C-14.40-236.50-15.11-236.45-15.11-235.84C-15.11-235.19-14.71-234.88-13.90-234.68C-12.13-234.23-11.77-232.71-11.77-229.78L-11.77-208.65C-11.77-206.33-12.53-205.42-14.30-204.97C-15.11-204.76-15.51-204.61-15.51-203.95C-15.51-203.35-14.86-203.25-14.10-203.25C-11.57-203.25-10.41-203.60-8.04-203.60C-6.27-203.60-6.01-203.25-3.49-203.25C-2.73-203.25-2.07-203.35-2.07-203.95C-2.07-204.61-2.48-204.76-3.28-204.97C-5.05-205.42-5.61-207.14-5.61-209.16L-5.61-217.75C-5.61-218.26-5.46-218.66-5.00-218.66C-3.49-218.66-2.65-217.49-1.97-216.13C0.86-210.49 2.73-208.20 4.80-205.17C6.32-202.99 11.27-202.44 13.70-202.44C14.71-202.44 18.19-202.64 18.19-204.31C18.19-204.86 17.28-205.02 16.83-205.02C14.66-205.02 13.75-205.12 12.13-206.68C7.78-210.93 5.76-214.67 2.88-219.37C2.72-219.62 2.61-219.71 2.93-219.82ZM2.73-227.56C2.73-223.87-0.51-220.23-3.79-220.23C-5.00-220.23-5.61-220.43-5.61-221.90L-5.61-232.91C-5.61-234.28-5.05-234.93-3.13-234.93C0.76-234.93 2.73-231.50 2.73-227.56Z"/>
+    <path transform="rotate(9.761)" d="M2.70-218.56C2.77-218.36 2.75-218.21 2.75-218.16C2.75-218.10 2.70-218.00 2.30-218.00L-3.16-218.00C-3.66-218.00-3.87-218.05-3.87-218.21C-3.87-218.21-3.87-218.41-3.82-218.56L-0.58-227.00C-0.43-227.56-0.38-227.81-0.33-227.81C-0.23-227.81-0.18-227.56-0.03-226.95ZM16.53-203.35C17.54-203.35 18.40-203.40 18.40-204.01C18.40-204.61 17.80-204.92 16.78-205.27C16.20-205.45 14.66-205.65 13.11-208.60C11.42-213.13 3.28-236.22 3.28-236.22C3.06-236.84 2.93-237.36 2.68-237.36C2.27-237.18 2.86-236.63 1.09-234.68C0.38-233.90-1.09-232.86-1.59-232.71C-1.55-231.79-1.68-230.76-2.30-229.48L-10.69-209.16C-11.69-206.73-13.11-205.82-14.73-205.32C-15.74-204.97-16.35-204.71-16.35-204.06C-16.35-203.45-15.84-203.25-15.29-203.25C-14.12-203.25-9.78-203.55-8.21-203.55C-6.90-203.55-5.63-203.45-4.98-203.45C-4.42-203.45-3.92-203.55-3.92-204.16C-3.92-204.81-4.32-204.97-5.13-205.27C-6.29-205.67-7.15-206.68-7.15-207.95C-7.15-208.45-5.08-213.28-4.78-214.54C-4.62-215.20-4.42-215.40-4.22-215.40L2.75-215.40C3.41-215.40 3.61-215.30 3.71-214.90C4.27-212.42 5.74-208.76 5.74-207.39C5.74-206.48 5.18-205.67 3.61-205.32C3.01-205.17 2.40-204.92 2.40-204.26C2.40-203.65 3.31-203.50 4.32-203.50C5.84-203.50 6.59-203.55 9.07-203.55C11.90-203.55 14.76-203.35 16.53-203.35Z"/>
+    <path fill="#EBD697" transform="rotate(20.563)" d="M2.93-219.82C6.52-221.24 9.65-223.71 9.65-228.36C9.65-233.97 4.45-236.70-2.88-236.70C-5.81-236.70-6.77-236.45-8.69-236.45C-10.76-236.45-10.87-236.50-13.59-236.50C-14.40-236.50-15.11-236.45-15.11-235.84C-15.11-235.19-14.71-234.88-13.90-234.68C-12.13-234.23-11.77-232.71-11.77-229.78L-11.77-208.65C-11.77-206.33-12.53-205.42-14.30-204.97C-15.11-204.76-15.51-204.61-15.51-203.95C-15.51-203.35-14.86-203.25-14.10-203.25C-11.57-203.25-10.41-203.60-8.04-203.60C-6.27-203.60-6.01-203.25-3.49-203.25C-2.73-203.25-2.07-203.35-2.07-203.95C-2.07-204.61-2.48-204.76-3.28-204.97C-5.05-205.42-5.61-207.14-5.61-209.16L-5.61-217.75C-5.61-218.26-5.46-218.66-5.00-218.66C-3.49-218.66-2.65-217.49-1.97-216.13C0.86-210.49 2.73-208.20 4.80-205.17C6.32-202.99 11.27-202.44 13.70-202.44C14.71-202.44 18.19-202.64 18.19-204.31C18.19-204.86 17.28-205.02 16.83-205.02C14.66-205.02 13.75-205.12 12.13-206.68C7.78-210.93 5.76-214.67 2.88-219.37C2.72-219.62 2.61-219.71 2.93-219.82ZM2.73-227.56C2.73-223.87-0.51-220.23-3.79-220.23C-5.00-220.23-5.61-220.43-5.61-221.90L-5.61-232.91C-5.61-234.28-5.05-234.93-3.13-234.93C0.76-234.93 2.73-231.50 2.73-227.56Z"/>
+    <path fill="#EBD697" transform="rotate(31.364)" d="M2.70-218.56C2.77-218.36 2.75-218.21 2.75-218.16C2.75-218.10 2.70-218.00 2.30-218.00L-3.16-218.00C-3.66-218.00-3.87-218.05-3.87-218.21C-3.87-218.21-3.87-218.41-3.82-218.56L-0.58-227.00C-0.43-227.56-0.38-227.81-0.33-227.81C-0.23-227.81-0.18-227.56-0.03-226.95ZM16.53-203.35C17.54-203.35 18.40-203.40 18.40-204.01C18.40-204.61 17.80-204.92 16.78-205.27C16.20-205.45 14.66-205.65 13.11-208.60C11.42-213.13 3.28-236.22 3.28-236.22C3.06-236.84 2.93-237.36 2.68-237.36C2.27-237.18 2.86-236.63 1.09-234.68C0.38-233.90-1.09-232.86-1.59-232.71C-1.55-231.79-1.68-230.76-2.30-229.48L-10.69-209.16C-11.69-206.73-13.11-205.82-14.73-205.32C-15.74-204.97-16.35-204.71-16.35-204.06C-16.35-203.45-15.84-203.25-15.29-203.25C-14.12-203.25-9.78-203.55-8.21-203.55C-6.90-203.55-5.63-203.45-4.98-203.45C-4.42-203.45-3.92-203.55-3.92-204.16C-3.92-204.81-4.32-204.97-5.13-205.27C-6.29-205.67-7.15-206.68-7.15-207.95C-7.15-208.45-5.08-213.28-4.78-214.54C-4.62-215.20-4.42-215.40-4.22-215.40L2.75-215.40C3.41-215.40 3.61-215.30 3.71-214.90C4.27-212.42 5.74-208.76 5.74-207.39C5.74-206.48 5.18-205.67 3.61-205.32C3.01-205.17 2.40-204.92 2.40-204.26C2.40-203.65 3.31-203.50 4.32-203.50C5.84-203.50 6.59-203.55 9.07-203.55C11.90-203.55 14.76-203.35 16.53-203.35Z"/>
+    <path fill="#EBD697" transform="rotate(43.060)" d="M-10.06-208.10L-2.31-216.66L3.13-209.01C3.57-208.39 3.64-207.95 3.64-207.54C3.64-206.58 2.53-205.72 1.52-205.42C0.91-205.22-0.25-205.07-0.25-204.21C-0.25-203.40 0.76-203.40 1.77-203.40C3.34-203.40 5.81-203.45 8.49-203.45C11.57-203.45 15.97-203.10 17.79-203.10C18.80-203.10 19.81-203.15 19.81-203.95C19.81-204.81 18.95-205.07 17.54-205.37C15.06-205.88 12.22-207.19 10.51-209.61L2.10-221.52L8.84-228.97C11.43-231.83 14.91-233.97 17.38-234.48C18.80-234.78 19.66-235.08 19.66-235.94C19.66-236.75 18.60-236.80 17.54-236.80C15.72-236.80 13.95-236.45 11.32-236.45C9.30-236.45 8.29-236.55 6.67-236.55C5.61-236.55 4.55-236.50 4.55-235.69C4.55-234.83 5.47-234.65 6.11-234.53C9.69-233.88 8.83-232.75 7.08-230.79L0.64-223.59L-4.09-230.28C-5.93-232.89-5.61-233.68-3.18-234.38C-2.12-234.68-1.42-234.88-1.42-235.74C-1.42-236.55-2.22-236.55-2.98-236.55C-3.89-236.55-8.49-236.45-10.51-236.45C-13.04-236.45-16.27-236.75-17.94-236.75C-18.70-236.75-19.76-236.70-19.76-235.89C-19.76-235.08-18.75-234.93-17.74-234.58C-16.07-234.07-14.30-233.52-11.93-230.18L-3.75-218.69L-9.60-212.14C-13.04-208.30-13.50-207.12-19.96-205.27C-20.79-205.03-21.73-204.81-21.73-203.95C-21.73-203.15-20.92-203.10-20.16-203.10C-18.50-203.10-15.11-203.45-12.84-203.45C-11.02-203.45-9.25-203.30-8.34-203.30C-7.58-203.30-6.77-203.35-6.77-204.16C-6.77-205.02-7.48-205.12-8.54-205.42C-9.91-205.72-10.41-206.48-10.41-207.14C-10.41-207.34-10.40-207.72-10.06-208.10Z"/>
+    <path transform="rotate(61.789)" d="M-0.66 230.26C-2.31 230.26-3.82 229.42-4.36 227.43C-4.87 226.38-5.41 225.17-5.88 225.17C-6.45 225.17-6.99 225.81-6.99 226.22C-6.99 226.82-6.08 230.12-6.08 230.12C-6.01 230.33-5.78 230.53-5.31 230.73C-4.70 231-3.12 231.54-0.52 231.54C4.80 231.54 6.92 228.34 6.92 225.58C6.92 222.07 3.86 219.51 2.07 218.30C0.45 217.19-2.11 215.47-2.11 213.45C-2.11 211.32-0.72 209.91 0.93 209.91C2.41 209.91 3.62 211.02 3.89 212.91C4.06 213.48 4.73 213.89 5.68 213.89C5.98 213.89 6.08 213.48 6.08 212.98C6.08 211.93 5.81 210.28 5.78 210.11C5.71 209.77 5.47 209.30 5.14 209.30C4.80 209.30 3.22 208.63 0.99 208.63C-3.18 208.63-6.08 211.26-6.08 214.29C-6.08 217.05-4.26 218.80-2.11 220.35C0.45 222.21 2.61 224.40 2.61 226.49C2.61 228.74 1.50 230.26-0.66 230.26Z"/>
+    <path transform="rotate(56.459)" d="M3.74 215.64C3.74 219.55 2.80 221.60 0.91 221.60C0.27 221.60-0.03 221.43-0.17 221.43C-0.34 221.43-0.57 221.57-0.57 221.87C-0.57 222.27 0 222.61 0.91 222.61C5.86 222.61 8.36 219.07 8.36 214.83C8.36 211.06 4.75 208.83-0.13 208.83C-1.04 208.83-2.46 209.03-3.77 209.03C-5.12 209.03-5.19 209-6.97 209C-7.51 209-7.98 209.07-7.98 209.47C-7.98 209.91-7.72 210.08-7.18 210.21C-6.00 210.52-5.76 211.53-5.76 213.48L-5.76 227.56C-5.76 229.11-6.27 229.72-7.45 230.02C-7.98 230.16-8.25 230.26-8.25 230.70C-8.25 231.10-7.82 231.17-7.31 231.17C-5.63 231.17-4.85 230.93-3.27 230.93C-2.09 230.93-1.92 231.17-0.24 231.17C0.27 231.17 0.71 231.10 0.71 230.70C0.71 230.26 0.44 230.16-0.10 230.02C-1.28 229.72-1.65 228.71-1.65 227.19L-1.65 211.26C-1.65 210.38-1.08 209.94-0.17 209.94C2.12 209.94 3.74 211.63 3.74 215.64Z"/>
+    <path transform="rotate(50.935)" d="M4.03 221.84C4.13 222.11 4.33 222.64 5.00 222.64C5.41 222.64 5.51 222.31 5.51 221.97C5.51 221.70 5.41 220.39 5.41 219.71C5.41 219.21 5.54 218.20 5.54 217.86C5.54 217.42 5.10 217.25 4.87 217.25C4.60 217.25 4.23 217.62 4.13 217.83C3.89 218.57 3.39 219.11 2.68 219.11L-1.03 219.11C-1.26 219.11-1.43 218.77-1.43 218.47L-1.43 211.32C-1.43 210.82-0.79 210.35-0.49 210.35L4.26 210.35C4.94 210.35 5.58 210.55 6.08 211.26C6.32 211.59 6.45 212.34 6.65 213.08C6.75 213.35 6.89 213.45 7.23 213.45C7.50 213.45 7.97 213.35 7.97 212.84C7.97 211.90 7.73 210.65 7.50 209.37C7.46 209.03 7.09 209 6.89 209C6.59 209 1.53 209.10-1.36 209.10C-3.59 209.10-4.87 209-7.23 209C-7.73 209-8.17 209.03-8.17 209.44C-8.17 209.88-7.90 210.08-7.36 210.21C-6.18 210.52-5.54 211.06-5.54 212.57L-5.54 227.60C-5.54 229.11-6.35 229.72-7.53 230.02C-8.07 230.16-8.34 230.26-8.34 230.70C-8.34 231.10-7.90 231.17-7.40 231.17C-5.71 231.17-4.97 230.97-3.59 230.97C-0.49 230.97 3.82 231.17 7.80 231.17C8.07 231.17 8.17 230.90 8.24 230.56C8.47 229.69 8.78 227.73 8.78 227.09C8.78 226.72 8.61 226.69 8.44 226.65C8.27 226.62 8.20 226.72 8.10 226.99C7.87 227.56 7.40 228.57 6.89 229.05C6.52 229.38 6.15 229.65 4.70 229.65L0.45 229.65C-0.86 229.65-1.43 229.11-1.43 227.53L-1.43 221.16C-1.43 220.49-1.20 220.39-0.66 220.39L2.95 220.39C3.35 220.39 3.79 220.83 4.03 221.84Z"/>
+    <path transform="rotate(44.657)" d="M10.41 210.08C10.31 209.88 10.14 209.67 9.97 209.67C9.64 209.64 9.20 209.54 8.73 209.44C7.08 209.07 5.53 208.63 3.20 208.63C-4.01 208.63-10.41 213.51-10.41 220.12C-10.41 226.32-4.75 231.54 2.06 231.54C4.51 231.54 7.28 231.17 7.88 230.93C8.15 230.83 9.50 230.43 9.70 230.12C10.41 229.35 11.29 227.36 11.29 226.28C11.29 225.74 11.08 225.58 10.88 225.58C10.61 225.58 10.24 225.88 10.04 226.25C8.89 228.24 7.78 230.02 3.44 230.02C-2.02 230.02-5.29 224.67-5.29 219.31C-5.29 214.49-1.92 209.88 3.03 209.88C6.13 209.88 7.65 211.22 7.98 211.56C8.36 211.90 9.06 213.82 9.13 213.99C9.33 214.76 9.87 215.23 10.44 215.27C10.98 215.30 11.05 214.69 11.05 214.39C11.05 212.77 11.12 211.36 10.41 210.08Z"/>
+    <path transform="rotate(37.489)" d="M9.33 212.64C9.33 211.36 10.38 210.45 11.19 210.21C11.72 210.04 11.99 209.91 11.99 209.47C11.99 209.07 11.59 209 11.08 209C10.38 209 9.23 209.17 8.25 209.17C7.38 209.17 6.97 209.07 6.06 209.07C5.56 209.07 5.12 209.13 5.12 209.54C5.12 209.98 5.63 210.15 5.93 210.28C6.57 210.55 7.55 211.36 7.55 213.04L7.55 221.43C7.55 226.55 3.54 229.38 0.27 229.38C-2.63 229.38-5.76 227.19-5.76 221.94L-5.76 212.57C-5.76 211.32-4.89 210.42-4.51 210.25C-4.01 210.01-3.74 209.94-3.74 209.51C-3.74 209.10-4.18 209.03-4.72 209.03C-5.39 209.03-6.60 209.17-7.61 209.17C-8.83 209.17-10.04 209-11.02 209C-11.56 209-11.99 209.07-11.99 209.47C-11.99 209.91-11.72 210.08-11.19 210.28C-10.68 210.48-9.87 211.12-9.87 212.64L-9.87 222.91C-9.87 228.14-6.06 231.47-0.71 231.47C3.71 231.47 9.33 227.70 9.33 222.58Z"/>
+    <path transform="rotate(30.561)" d="M9.38 230.56C9.52 229.18 10.43 226.28 10.43 226.08C10.43 225.68 10.12 225.34 9.72 225.34C9.18 225.34 8.68 226.11 8.54 226.38C7.97 227.56 7.70 227.93 6.82 228.71C6.22 229.25 5.14 229.55 4.97 229.55L0.05 229.55C-2.17 229.55-2.48 228.88-2.48 227.70L-2.48 211.96C-2.48 210.75-1.30 210.58 0.45 210.28C1.16 210.15 1.63 210.04 1.63 209.47C1.63 208.93 1.03 208.90 0.45 208.90C-1.60 208.90-2.51 209.03-4.40 209.03C-6.08 209.03-6.62 208.90-8.68 208.90C-9.25 208.90-9.85 208.93-9.85 209.47C-9.85 210.01-9.38 210.15-8.68 210.28C-6.99 210.58-6.69 210.75-6.69 212.20L-6.69 227.70C-6.69 228.98-7.60 229.62-9.35 229.96C-9.42 229.99-10.16 230.02-10.16 230.70C-10.16 231.20-9.69 231.27-9.15 231.27C-9.15 231.27-5.98 231.07-4.09 231.07C-0.35 231.07 3.76 231.27 8.78 231.27C9.15 231.27 9.35 230.93 9.38 230.56Z"/>
+    <path transform="rotate(24.077)" d="M1.80 220.96C1.85 221.09 1.84 221.20 1.84 221.23C1.84 221.26 1.80 221.33 1.53 221.33L-2.11 221.33C-2.44 221.33-2.58 221.30-2.58 221.20C-2.58 221.20-2.58 221.06-2.54 220.96L-0.39 215.33C-0.29 214.96-0.25 214.79-0.22 214.79C-0.15 214.79-0.12 214.96-0.02 215.37ZM11.02 231.10C11.69 231.10 12.26 231.07 12.26 230.66C12.26 230.26 11.87 230.05 11.19 229.82C10.80 229.70 9.77 229.57 8.74 227.60C7.61 224.58 2.19 209.19 2.19 209.19C2.04 208.77 1.95 208.43 1.79 208.43C1.52 208.55 1.90 208.92 0.72 210.21C0.25 210.74-0.72 211.43-1.06 211.53C-1.03 212.14-1.12 212.83-1.53 213.68L-7.13 227.23C-7.79 228.85-8.74 229.45-9.82 229.79C-10.49 230.02-10.90 230.19-10.90 230.63C-10.90 231.03-10.56 231.17-10.19 231.17C-9.42 231.17-6.52 230.97-5.47 230.97C-4.60 230.97-3.76 231.03-3.32 231.03C-2.95 231.03-2.61 230.97-2.61 230.56C-2.61 230.12-2.88 230.02-3.42 229.82C-4.19 229.55-4.77 228.88-4.77 228.04C-4.77 227.70-3.39 224.48-3.18 223.64C-3.08 223.20-2.95 223.07-2.81 223.07L1.84 223.07C2.27 223.07 2.41 223.13 2.48 223.40C2.85 225.05 3.82 227.50 3.82 228.41C3.82 229.01 3.45 229.55 2.41 229.79C2.00 229.89 1.60 230.06 1.60 230.49C1.60 230.90 2.21 231 2.88 231C3.89 231 4.40 230.97 6.05 230.97C7.93 230.97 9.84 231.10 11.02 231.10Z"/>
+    <path transform="rotate(17.404)" d="M1.95 227.50L1.95 212.34C1.95 211.02 2.06 210.89 3.27 210.89L7.45 210.89C8.96 210.89 9.03 211.33 9.13 212.20C9.23 213.10 9.50 213.65 10.01 213.65C10.51 213.65 10.72 213.01 10.75 212.47C10.87 210.15 11.29 208.56 11.29 208.39C11.29 208.02 11.05 207.82 10.92 207.82C10.48 207.82 10.01 208.33 9.43 208.80C9.13 209.03 8.59 209.27 7.75 209.27L-7.18 209.27C-8.32 209.27-8.69 207.85-9.40 207.85C-9.50 207.85-9.94 208.09-10.01 208.83C-10.09 209.87-10.32 210.78-10.71 212.03C-10.78 212.26-10.85 212.54-10.85 212.77C-10.85 213.14-10.78 213.31-10.48 213.31C-10.11 213.31-9.60 212.73-9.33 212.00C-9.02 211.15-8.15 210.89-7.41 210.89L-2.56 210.89C-2.19 210.89-2.16 211.80-2.16 212.37L-2.16 227.50C-2.16 229.01-3.23 229.72-4.41 230.02C-4.95 230.16-5.22 230.26-5.22 230.70C-5.22 231.10-4.78 231.17-4.28 231.17C-2.63 231.17-1.48 231 0.07 231C1.48 231 2.43 231.17 4.08 231.17C4.58 231.17 5.02 231.10 5.02 230.70C5.02 230.26 4.75 230.16 4.21 230.02C3.03 229.72 1.95 229.01 1.95 227.50Z"/>
+    <path transform="rotate(12.100)" d="M-2.04 212.54L-2.04 227.63C-2.04 229.11-2.95 229.72-4.13 230.02C-4.67 230.16-4.94 230.26-4.94 230.70C-4.94 231.10-4.53 231.17-4.03 231.17C-2.38 231.17-1.36 231 0.19 231C1.60 231 2.41 231.17 4.06 231.17C4.57 231.17 4.97 231.10 4.97 230.70C4.97 230.26 4.70 230.16 4.16 230.02C2.98 229.72 2.07 229.11 2.07 227.63L2.07 212.54C2.07 211.06 2.81 210.52 3.99 210.21C4.53 210.08 4.77 209.91 4.77 209.47C4.77 209.07 4.36 209 3.86 209C2.17 209 1.53 209.10 0.19 209.10C-1.26 209.10-2.07 209-3.76 209C-4.26 209-4.67 209.07-4.67 209.47C-4.67 209.91-4.40 210.08-3.86 210.21C-2.68 210.52-2.04 211.06-2.04 212.54Z"/>
+    <path transform="rotate(6.901)" d="M-1.48 229.72C-1.16 230.57-0.84 231.51-0.67 231.51C-0.17 231.51 1.70 226.16 2.16 225.07L7.14 213.11C7.76 211.62 8.76 210.58 10.41 210.21C11.15 210.04 11.56 209.91 11.56 209.47C11.56 209.07 11.08 209 10.55 209C9.67 209 8.69 209.17 7.38 209.17C6.10 209.17 5.42 209.07 4.55 209.07C4.01 209.07 3.54 209.13 3.54 209.54C3.54 209.98 3.90 210.15 4.58 210.35C5.84 210.72 6.13 211.57 5.73 212.54L1.18 223.45C0.95 224.01 0.94 223.96 0.81 223.96C0.67 223.96 0.67 224.06 0.44 223.45L-3.84 212.10C-4.16 211.25-3.92 210.44-2.93 210.25C-2.19 210.10-1.79 209.94-1.79 209.51C-1.79 209.10-2.26 209.03-2.80 209.03C-3.47 209.03-4.89 209.20-6.23 209.20C-7.78 209.20-9.30 209-10.34 209C-10.88 209-11.35 209.07-11.35 209.47C-11.35 209.91-10.92 210.04-10.21 210.28C-9.06 210.62-8.32 211.54-7.88 212.71Z"/>
+    <path transform="rotate(0.781)" d="M4.03 221.84C4.13 222.11 4.33 222.64 5.00 222.64C5.41 222.64 5.51 222.31 5.51 221.97C5.51 221.70 5.41 220.39 5.41 219.71C5.41 219.21 5.54 218.20 5.54 217.86C5.54 217.42 5.10 217.25 4.87 217.25C4.60 217.25 4.23 217.62 4.13 217.83C3.89 218.57 3.39 219.11 2.68 219.11L-1.03 219.11C-1.26 219.11-1.43 218.77-1.43 218.47L-1.43 211.32C-1.43 210.82-0.79 210.35-0.49 210.35L4.26 210.35C4.94 210.35 5.58 210.55 6.08 211.26C6.32 211.59 6.45 212.34 6.65 213.08C6.75 213.35 6.89 213.45 7.23 213.45C7.50 213.45 7.97 213.35 7.97 212.84C7.97 211.90 7.73 210.65 7.50 209.37C7.46 209.03 7.09 209 6.89 209C6.59 209 1.53 209.10-1.36 209.10C-3.59 209.10-4.87 209-7.23 209C-7.73 209-8.17 209.03-8.17 209.44C-8.17 209.88-7.90 210.08-7.36 210.21C-6.18 210.52-5.54 211.06-5.54 212.57L-5.54 227.60C-5.54 229.11-6.35 229.72-7.53 230.02C-8.07 230.16-8.34 230.26-8.34 230.70C-8.34 231.10-7.90 231.17-7.40 231.17C-5.71 231.17-4.97 230.97-3.59 230.97C-0.49 230.97 3.82 231.17 7.80 231.17C8.07 231.17 8.17 230.90 8.24 230.56C8.47 229.69 8.78 227.73 8.78 227.09C8.78 226.72 8.61 226.69 8.44 226.65C8.27 226.62 8.20 226.72 8.10 226.99C7.87 227.56 7.40 228.57 6.89 229.05C6.52 229.38 6.15 229.65 4.70 229.65L0.45 229.65C-0.86 229.65-1.43 229.11-1.43 227.53L-1.43 221.16C-1.43 220.49-1.20 220.39-0.66 220.39L2.95 220.39C3.35 220.39 3.79 220.83 4.03 221.84Z"/>
+    <path transform="rotate(-7.318)" d="M4.03 221.84C4.13 222.11 4.33 222.64 5.00 222.64C5.41 222.64 5.51 222.31 5.51 221.97C5.51 221.70 5.41 220.39 5.41 219.71C5.41 219.21 5.54 218.20 5.54 217.86C5.54 217.42 5.10 217.25 4.87 217.25C4.60 217.25 4.23 217.62 4.13 217.83C3.89 218.57 3.39 219.11 2.68 219.11L-1.03 219.11C-1.26 219.11-1.43 218.77-1.43 218.47L-1.43 211.32C-1.43 210.82-0.79 210.35-0.49 210.35L4.26 210.35C4.94 210.35 5.58 210.55 6.08 211.26C6.32 211.59 6.45 212.34 6.65 213.08C6.75 213.35 6.89 213.45 7.23 213.45C7.50 213.45 7.97 213.35 7.97 212.84C7.97 211.90 7.73 210.65 7.50 209.37C7.46 209.03 7.09 209 6.89 209C6.59 209 1.53 209.10-1.36 209.10C-3.59 209.10-4.87 209-7.23 209C-7.73 209-8.17 209.03-8.17 209.44C-8.17 209.88-7.90 210.08-7.36 210.21C-6.18 210.52-5.54 211.06-5.54 212.57L-5.54 227.60C-5.54 229.11-6.35 229.72-7.53 230.02C-8.07 230.16-8.34 230.26-8.34 230.70C-8.34 231.10-7.90 231.17-7.40 231.17C-5.71 231.17-4.97 230.97-3.59 230.97C-0.49 230.97 3.82 231.17 7.80 231.17C8.07 231.17 8.17 230.90 8.24 230.56C8.47 229.69 8.78 227.73 8.78 227.09C8.78 226.72 8.61 226.69 8.44 226.65C8.27 226.62 8.20 226.72 8.10 226.99C7.87 227.56 7.40 228.57 6.89 229.05C6.52 229.38 6.15 229.65 4.70 229.65L0.45 229.65C-0.86 229.65-1.43 229.11-1.43 227.53L-1.43 221.16C-1.43 220.49-1.20 220.39-0.66 220.39L2.95 220.39C3.35 220.39 3.79 220.83 4.03 221.84Z"/>
+    <path transform="rotate(-14.443)" d="M7.33 227.77C7.33 229.28 6.96 229.96 5.64 230.12C4.90 230.23 4.50 230.36 4.50 230.80C4.50 231.20 4.97 231.27 5.51 231.27C7.33 231.27 8.30 231 9.69 231C11.24 231 11.94 231.17 13.76 231.17C14.30 231.17 14.77 231.10 14.77 230.70C14.77 230.33 14.59 230.13 13.59 229.99C12.23 229.79 11.88 229.01 11.84 227.70C11.64 222.41 11.34 211.96 11.34 211.96C11.30 210.45 12.55 210.38 13.86 210.08C14.03 210.04 14.74 209.91 14.74 209.40C14.74 208.93 14.08 208.87 13.66 208.87C12.99 208.87 10.87 209.10 9.52 209.10L7.83 209.10C7.36 209.10 6.62 210.92 6.18 211.83L0.69 223.15C0.56 223.42 0.29 224.03 0.19 224.03C0.05 224.03-0.08 223.35-0.22 223.02L-4.67 211.76C-5.00 210.89-5.37 209.17-6.01 209.17C-6.89 209.17-11.74 208.83-12.99 208.83C-13.16 208.83-13.80 208.83-13.80 209.30C-13.80 209.71-13.49 209.88-13.29 209.94C-12.48 210.15-11.44 210.18-10.76 210.95C-10.39 211.39-10.39 211.80-10.39 212.10C-10.39 212.98-11.03 221.40-11.51 227.43C-11.54 227.84-11.98 229.79-13.66 230.09C-14.40 230.23-14.81 230.33-14.81 230.76C-14.81 231.17-14.34 231.27-13.80 231.27C-11.98 231.27-11.71 231.07-10.49 231.07C-9.25 231.07-9.15 231.27-7.33 231.27C-6.79 231.27-6.32 231.20-6.32 230.80C-6.32 230.36-6.72 230.26-7.46 230.12C-9.11 229.82-9.08 228.37-9.05 227.56C-8.61 219.28-8.71 220.79-8.37 215.30C-8.34 214.90-8.10 214.69-7.90 215.17C-5.37 221.06-3.89 225.27-2.14 230.53C-1.97 231.03-1.63 231.44-1.13 231.40C-0.66 231.37-0.45 231-0.19 230.43L6.45 215.43C6.62 215.10 6.75 214.90 6.79 214.90C6.89 214.90 6.92 215.17 6.92 215.37C7.13 219.92 7.33 222.91 7.33 227.77Z"/>
+    <path transform="rotate(-22.458)" d="M9.33 212.64C9.33 211.36 10.38 210.45 11.19 210.21C11.72 210.04 11.99 209.91 11.99 209.47C11.99 209.07 11.59 209 11.08 209C10.38 209 9.23 209.17 8.25 209.17C7.38 209.17 6.97 209.07 6.06 209.07C5.56 209.07 5.12 209.13 5.12 209.54C5.12 209.98 5.63 210.15 5.93 210.28C6.57 210.55 7.55 211.36 7.55 213.04L7.55 221.43C7.55 226.55 3.54 229.38 0.27 229.38C-2.63 229.38-5.76 227.19-5.76 221.94L-5.76 212.57C-5.76 211.32-4.89 210.42-4.51 210.25C-4.01 210.01-3.74 209.94-3.74 209.51C-3.74 209.10-4.18 209.03-4.72 209.03C-5.39 209.03-6.60 209.17-7.61 209.17C-8.83 209.17-10.04 209-11.02 209C-11.56 209-11.99 209.07-11.99 209.47C-11.99 209.91-11.72 210.08-11.19 210.28C-10.68 210.48-9.87 211.12-9.87 212.64L-9.87 222.91C-9.87 228.14-6.06 231.47-0.71 231.47C3.71 231.47 9.33 227.70 9.33 222.58Z"/>
+    <path transform="rotate(-29.386)" d="M9.38 230.56C9.52 229.18 10.43 226.28 10.43 226.08C10.43 225.68 10.12 225.34 9.72 225.34C9.18 225.34 8.68 226.11 8.54 226.38C7.97 227.56 7.70 227.93 6.82 228.71C6.22 229.25 5.14 229.55 4.97 229.55L0.05 229.55C-2.17 229.55-2.48 228.88-2.48 227.70L-2.48 211.96C-2.48 210.75-1.30 210.58 0.45 210.28C1.16 210.15 1.63 210.04 1.63 209.47C1.63 208.93 1.03 208.90 0.45 208.90C-1.60 208.90-2.51 209.03-4.40 209.03C-6.08 209.03-6.62 208.90-8.68 208.90C-9.25 208.90-9.85 208.93-9.85 209.47C-9.85 210.01-9.38 210.15-8.68 210.28C-6.99 210.58-6.69 210.75-6.69 212.20L-6.69 227.70C-6.69 228.98-7.60 229.62-9.35 229.96C-9.42 229.99-10.16 230.02-10.16 230.70C-10.16 231.20-9.69 231.27-9.15 231.27C-9.15 231.27-5.98 231.07-4.09 231.07C-0.35 231.07 3.76 231.27 8.78 231.27C9.15 231.27 9.35 230.93 9.38 230.56Z"/>
+    <path transform="rotate(-35.870)" d="M1.80 220.96C1.85 221.09 1.84 221.20 1.84 221.23C1.84 221.26 1.80 221.33 1.53 221.33L-2.11 221.33C-2.44 221.33-2.58 221.30-2.58 221.20C-2.58 221.20-2.58 221.06-2.54 220.96L-0.39 215.33C-0.29 214.96-0.25 214.79-0.22 214.79C-0.15 214.79-0.12 214.96-0.02 215.37ZM11.02 231.10C11.69 231.10 12.26 231.07 12.26 230.66C12.26 230.26 11.87 230.05 11.19 229.82C10.80 229.70 9.77 229.57 8.74 227.60C7.61 224.58 2.19 209.19 2.19 209.19C2.04 208.77 1.95 208.43 1.79 208.43C1.52 208.55 1.90 208.92 0.72 210.21C0.25 210.74-0.72 211.43-1.06 211.53C-1.03 212.14-1.12 212.83-1.53 213.68L-7.13 227.23C-7.79 228.85-8.74 229.45-9.82 229.79C-10.49 230.02-10.90 230.19-10.90 230.63C-10.90 231.03-10.56 231.17-10.19 231.17C-9.42 231.17-6.52 230.97-5.47 230.97C-4.60 230.97-3.76 231.03-3.32 231.03C-2.95 231.03-2.61 230.97-2.61 230.56C-2.61 230.12-2.88 230.02-3.42 229.82C-4.19 229.55-4.77 228.88-4.77 228.04C-4.77 227.70-3.39 224.48-3.18 223.64C-3.08 223.20-2.95 223.07-2.81 223.07L1.84 223.07C2.27 223.07 2.41 223.13 2.48 223.40C2.85 225.05 3.82 227.50 3.82 228.41C3.82 229.01 3.45 229.55 2.41 229.79C2.00 229.89 1.60 230.06 1.60 230.49C1.60 230.90 2.21 231 2.88 231C3.89 231 4.40 230.97 6.05 230.97C7.93 230.97 9.84 231.10 11.02 231.10Z"/>
+    <path transform="rotate(-42.543)" d="M1.95 227.50L1.95 212.34C1.95 211.02 2.06 210.89 3.27 210.89L7.45 210.89C8.96 210.89 9.03 211.33 9.13 212.20C9.23 213.10 9.50 213.65 10.01 213.65C10.51 213.65 10.72 213.01 10.75 212.47C10.87 210.15 11.29 208.56 11.29 208.39C11.29 208.02 11.05 207.82 10.92 207.82C10.48 207.82 10.01 208.33 9.43 208.80C9.13 209.03 8.59 209.27 7.75 209.27L-7.18 209.27C-8.32 209.27-8.69 207.85-9.40 207.85C-9.50 207.85-9.94 208.09-10.01 208.83C-10.09 209.87-10.32 210.78-10.71 212.03C-10.78 212.26-10.85 212.54-10.85 212.77C-10.85 213.14-10.78 213.31-10.48 213.31C-10.11 213.31-9.60 212.73-9.33 212.00C-9.02 211.15-8.15 210.89-7.41 210.89L-2.56 210.89C-2.19 210.89-2.16 211.80-2.16 212.37L-2.16 227.50C-2.16 229.01-3.23 229.72-4.41 230.02C-4.95 230.16-5.22 230.26-5.22 230.70C-5.22 231.10-4.78 231.17-4.28 231.17C-2.63 231.17-1.48 231 0.07 231C1.48 231 2.43 231.17 4.08 231.17C4.58 231.17 5.02 231.10 5.02 230.70C5.02 230.26 4.75 230.16 4.21 230.02C3.03 229.72 1.95 229.01 1.95 227.50Z"/>
+    <path transform="rotate(-47.847)" d="M-2.04 212.54L-2.04 227.63C-2.04 229.11-2.95 229.72-4.13 230.02C-4.67 230.16-4.94 230.26-4.94 230.70C-4.94 231.10-4.53 231.17-4.03 231.17C-2.38 231.17-1.36 231 0.19 231C1.60 231 2.41 231.17 4.06 231.17C4.57 231.17 4.97 231.10 4.97 230.70C4.97 230.26 4.70 230.16 4.16 230.02C2.98 229.72 2.07 229.11 2.07 227.63L2.07 212.54C2.07 211.06 2.81 210.52 3.99 210.21C4.53 210.08 4.77 209.91 4.77 209.47C4.77 209.07 4.36 209 3.86 209C2.17 209 1.53 209.10 0.19 209.10C-1.26 209.10-2.07 209-3.76 209C-4.26 209-4.67 209.07-4.67 209.47C-4.67 209.91-4.40 210.08-3.86 210.21C-2.68 210.52-2.04 211.06-2.04 212.54Z"/>
+    <path transform="rotate(-53.248)" d="M-10.61 220.22C-10.61 226.69-5.56 231.47 0 231.47C6.87 231.47 10.61 225.85 10.61 219.71C10.61 213.01 5.73 208.63 0.27 208.63C-6.77 208.63-10.61 214.05-10.61 220.22ZM-0.17 210.11C3.60 210.11 5.63 214.46 5.63 220.72C5.63 226.35 3.84 229.99 0.30 229.99C-3.20 229.99-5.63 224.83-5.63 219.21C-5.63 214.63-3.67 210.11-0.17 210.11Z"/>
+    <path transform="rotate(-60.583)" d="M-7.08 214.83C-7.08 214.52-7.16 214.22-6.81 214.22C-6.64 214.22-6.43 214.36-6.10 214.76C-5.32 215.70 5.29 228.68 5.90 229.52C6.97 231 8.22 231.67 8.62 231.67C8.96 231.67 9.37 231.54 9.37 230.73C9.37 228.88 9.40 212.67 9.43 211.86C9.47 210.85 9.84 210.42 11.52 210.11C12.26 209.98 12.67 209.81 12.67 209.37C12.67 208.97 12.20 208.90 11.66 208.90C9.60 208.90 9.40 209.03 7.78 209.03L5.86 209.03C5.32 209.03 4.85 209.07 4.85 209.47C4.85 209.91 5.26 210.08 6.00 210.21C6.74 210.35 7.88 211.22 7.92 212.00L7.92 214.93C7.92 218.70 7.88 224.63 7.85 225.71C7.82 226.15 7.72 226.32 7.55 226.32C7.28 226.32 6.87 225.88 6.70 225.68C6.03 224.87-5.49 210.42-6.13 209.51C-6.37 209.20-6.54 208.90-6.94 208.90C-9.37 208.90-9.50 208.83-12.13 208.76C-12.33 208.76-12.94 208.76-12.94 209.30C-12.94 209.84-12.03 210.11-11.86 210.18C-9.87 210.82-8.56 211.63-8.56 213.92C-8.56 219.48-8.89 224.83-9.16 227.36C-9.30 228.71-9.80 229.75-11.08 230.09C-11.83 230.29-12.23 230.36-12.23 230.80C-12.23 231.20-11.76 231.27-11.22 231.27C-9.40 231.27-9.37 231.07-8.15 231.07C-6.91 231.07-6.81 231.27-4.99 231.27C-4.45 231.27-3.98 231.20-3.98 230.80C-3.98 230.36-4.38 230.26-5.12 230.12C-6.81 229.82-7.24 228.64-7.24 227.50C-7.24 223.35-7.14 218.20-7.08 214.83Z"/>
+  </g>
+  <path fill="#253F6C" d="M208 334L304 334L328 385Q316 391 307 387L312 405Q303 412 288 407L287 419Q281 424 268 421L256 437L244 421Q231 424 225 419L224 407Q209 412 200 405L205 387Q196 391 184 385Z"/>
+  <path fill="#D4DFF1" d="M193 381L207 357L217 364L208 381Q200 385 193 381ZM207 401L220 367L232 377L224 400Q217 405 207 401ZM230 415L237 383L245 388L243 415Q236 418 230 415ZM256 427L249 417L251 394L261 394L263 417ZM319 381L305 357L295 364L304 381Q312 385 319 381ZM305 401L292 367L280 377L288 400Q295 405 305 401ZM282 415L275 383L267 388L269 415Q276 418 282 415Z"/>
+  <g id="rax-wing">
+    <path fill="#253F6C" d="M202 220C193 192 169 176 143 158L73 115Q69 132 91 157L85 153C85 165 96 180 117 193L97 187Q95 208 130 226L109 222Q112 244 145 254L128 254Q134 273 173 279L209 288Z"/>
+    <path fill="#D4DFF1" d="M80 126L154 171Q181 190 190 210L118 166Q88 144 80 126Z       M92 164L191 218L196 231L131 197Q103 182 92 164Z       M105 195L197 239L199 252L145 228Q115 216 105 195Z       M118 230L199 259L200 271L154 254Q128 246 118 230Z       M137 261L184 270L185 278Q152 273 137 261Z"/>
+    <path fill="#84A0CC" d="M80 126Q99 150 158 182L172 196L118 166Q88 144 80 126ZM92 164Q111 185 160 203L175 216L131 197Q103 182 92 164ZM105 195Q120 210 163 227L174 240L145 228Q115 216 105 195ZM118 230Q135 241 160 248L170 258L154 254Q128 246 118 230Z"/>
+    <path fill="#253F6C" d="M203 212Q195 193 163 169L140 152Q138 167 157 186L145 179Q147 198 168 211L151 204Q155 221 178 234L160 229Q164 245 181 254L168 253Q175 268 192 274L206 267Z"/>
+    <path fill="#FDFDFD" d="M146 162Q182 184 194 208Q160 186 146 162ZM153 188Q189 209 195 222Q163 206 153 188ZM160 213Q188 225 194 238Q169 228 160 213ZM171 237L194 247L196 257Q178 249 171 237Z"/>
+    <path fill="none" stroke="#253F6C" stroke-width="3.2" d="M183 285C110 256 92 278 92 304C92 342 150 327 150 371Q150 388 143 405M183 294C126 269 100 278 100 304C100 333 158 321 158 371Q158 391 150 411M183 303C140 281 108 284 108 304C108 324 166 316 166 371Q166 394 157 415"/>
+  </g>
+  <use href="#rax-wing" transform="translate(512 0) scale(-1 1)"/>
+  <path fill="none" stroke="#253F6C" stroke-width="12" d="M190 171V155A66 66 0 0 1 322 155V171"/>
+  <path fill="none" stroke="#D4DFF1" stroke-width="3" d="M190 151A66 66 0 0 1 322 151"/>
+  <g id="rax-headphones">
+    <path fill="#253F6C" d="M200 139L183 143V156L174 160V194L185 198V206L201 210L211 205V144Z"/>
+    <path fill="#ACBFDD" d="M189 148L198 145V203L189 200Z"/>
+    <path fill="#FDFDFD" d="M180 164L184 162V191L180 189Z"/>
+  </g>
+  <use href="#rax-headphones" transform="translate(512 0) scale(-1 1)"/>
+  <path fill="#253F6C" d="M187 230L204 192V159Q204 120 256 121Q308 120 308 159V192L325 230Z"/>
+  <path fill="#FDFDFD" d="M205 228L216 201L214 187L211 165Q208 129 256 128Q304 129 301 165L298 187L296 201L307 228Z"/>
+  <path fill="#ACBFDD" d="M208 222L219 190L223 203L216 224Z M223 225L228 202L234 224Z M236 223L239 211L245 224Z M304 222L293 190L289 203L296 224Z M289 225L284 202L278 224Z M276 223L273 211L267 224Z"/>
+  <path fill="#253F6C" d="M215 150Q231 152 252 165L245 177L229 175L222 169Z M297 150Q281 152 260 165L267 177L283 175L290 169Z"/>
+  <path fill="#A84151" d="M223 157L247 166Q230 181 223 157Z M289 157L265 166Q282 181 289 157Z"/>
+  <path fill="#FDFDFD" d="M228 160L235 163L230 167Z M284 160L277 163L282 167Z"/>
+  <path fill="#EBD697" stroke="#253F6C" stroke-linejoin="round" stroke-width="5" d="M256 159Q246 161 241 178L250 194L256 210L262 194L271 178Q266 161 256 159Z"/>
+  <path fill="#D69870" d="M256 162L256 202L268 178Q264 164 256 162Z"/>
+  <path fill="#253F6C" d="M248 173L254 177L253 182L248 178Z M264 173L258 177L259 182L264 178Z"/>
+  <g id="rax-grip">
+    <path fill="#253F6C" d="M184 272L193 346Q170 351 154 324L132 312L149 290Z"/>
+    <path fill="#ACBFDD" d="M169 288L177 321L148 302Z"/>
+    <path fill="#EBD697" stroke="#253F6C" stroke-width="3.5" d="M136 301Q122 292 118 304Q113 319 130 330L128 321Q139 319 136 301Z"/>
+    <path fill="#EBD697" stroke="#253F6C" stroke-width="3.5" d="M152 305Q143 294 136 302C128 310 134 326 149 332L146 324Q156 317 152 305Z"/>
+    <path fill="#EBD697" stroke="#253F6C" stroke-width="3.5" d="M162 336Q145 327 150 312Q156 301 164 313L168 326Z"/>
+    <path fill="#253F6C" d="M120 312Q123 319 134 315L130 321L124 320ZM135 315Q140 322 151 318L147 324L141 323ZM152 321Q155 325 166 323L164 329L157 328Z"/>
+  </g>
+  <use href="#rax-grip" transform="translate(512 0) scale(-1 1)"/>
+  <path fill="#253F6C" d="M164 218H348V281C348 341 310 378 256 401C202 378 164 341 164 281Z"/>
+  <path fill="#FDFDFD" d="M171 225H341V281C341 337 306 372 256 393C206 372 171 337 171 281Z"/>
+  <path fill="none" stroke="#84A0CC" stroke-width="2" d="M177 231H335V281C335 333 302 366 256 386C210 366 177 333 177 281Z"/>
+  <g transform="translate(188.5 235) scale(1.06)">
+    <path fill="#A84151" d="M12 85C1 78 0 62 15 56L29 50C35 47 36 43 38 38L43 25L56 24C68 9 84 3 105 5L87 14C99 12 112 16 121 24L106 22C118 34 124 48 124 65C124 98 98 124 65 124C45 124 26 114 15 99C37 106 49 106 64 102C86 96 98 76 91 59C88 52 83 49 77 48L72 56L64 60L52 91Q50 96 45 94L24 85L39 84L44 69L40 58L36 60L32 70L28 65L21 68L16 78L13 73Q10 79 12 85Z"/>
+    <path fill="#672734" d="M43 25L56 24L38 42Z M40 58C46 51 55 49 62 52C54 51 48 55 46 60L49 68L42 87L24 85L39 84L44 69Z M77 48L71 30Q91 43 94 62Q88 50 77 48Z"/>
+    <path fill="#DEAB89" d="M15 99C39 116 64 116 83 103C102 90 109 54 77 48C83 49 88 52 91 59C98 76 86 96 64 102C49 106 37 106 15 99Z"/>
+    <path fill="#EBD697" d="M40 45L56 30L52 42Z M9 67L20 60L18 65Z M56 24Q76 2 105 5Q75 9 56 24Z"/>
+    <path fill="#E4BFA4" d="M87 14Q106 11 121 24Q103 15 87 14Z"/>
+  </g>
+ </svg>
+ <form method="dialog"><button type="submit" autofocus>닫기</button></form>
+</dialog>
+
+<script>
+"use strict";
+// These local fixtures mirror the inputs and terminal states in cpu-smoke-cases.csv.
+const cases = {
+ x64: {
+   taken: ["b81000000083c02083f05583f8657410", "RAX=0xffffffffffffffff|RSP=0x70000000", "MOV EAX,0x10 / ADD EAX,0x20 / XOR EAX,0x55 / CMP EAX,0x65 / JZ 0x00401020", "0x401020", "5"],
+   fallthrough: ["b81000000083c02083f05583f8647410", "RAX=0xffffffffffffffff|RSP=0x70000000", "MOV EAX,0x10 / ADD EAX,0x20 / XOR EAX,0x55 / CMP EAX,0x64 / JZ 0x00401020", "0x401010", "5"],
+   stack: ["894424048b4c2404", "RAX=0x11223344|RCX=0xffffffffffffffff|RSP=0x70000000", "MOV dword ptr [RSP + 0x4],EAX / MOV ECX,dword ptr [RSP + 0x4]", "0x401008", "2"],
+   zero0: ["85ff7404", "EDI=0x0|RSP=0x70000000", "TEST EDI,EDI / JZ 0x00401008", "0x401008", "2"],
+   zero1: ["85ff7404", "EDI=0x1|RSP=0x70000000", "TEST EDI,EDI / JZ 0x00401008", "0x401004", "2"],
+   zeroMissing: ["85ff7404", "RSP=0x70000000", "TEST EDI,EDI", "0x401000", "0"],
+   clear: ["31c0", "RAX=0xffffffffffffffff|RSP=0x70000000", "XOR EAX,EAX", "0x401002", "1"],
+   indirect: ["ffe1", "RCX=0x401020|RSP=0x70000000", "JMP RCX", "0x401020", "1"],
+   call: ["e81b000000", "RSP=0x70000000", "CALL 0x00401020", "0x401020", "1"]
+ },
+ a64: {
+   taken: ["0002805200800011a10a80520000014a1f94017160000054", "sp=0x70000000|x0=0xffffffffffffffff", "mov w0,#0x10 / add w0,w0,#0x20 / mov w1,#0x55 / eor w0,w0,w1 / cmp w0,#0x65 / b.eq 0x00401020", "0x401020", "6"],
+   fallthrough: ["0002805200800011a10a80520000014a1f90017160000054", "sp=0x70000000|x0=0xffffffffffffffff", "mov w0,#0x10 / add w0,w0,#0x20 / mov w1,#0x55 / eor w0,w0,w1 / cmp w0,#0x64 / b.eq 0x00401020", "0x401018", "6"],
+   stack: ["e00700b9e10740b9", "sp=0x70000000|x0=0x11223344|x1=0xffffffffffffffff", "str w0,[sp, #0x4] / ldr w1,[sp, #0x4]", "0x401008", "2"],
+   zero0: ["40000034", "sp=0x70000000|w0=0x0", "cbz w0,0x00401008", "0x401008", "1"],
+   zero1: ["40000034", "sp=0x70000000|w0=0x1", "cbz w0,0x00401008", "0x401004", "1"],
+   zeroMissing: ["40000034", "sp=0x70000000", "cbz w0,0x00401008", "0x401000", "0"],
+   clear: ["0000004a", "sp=0x70000000|x0=0xffffffffffffffff", "eor w0,w0,w0", "0x401004", "1"],
+   indirect: ["20001fd6", "sp=0x70000000|x1=0x401020", "br x1", "0x401020", "1"],
+   call: ["08000094", "sp=0x70000000|x30=0x1234", "bl 0x00401020", "0x401020", "1"]
+ }
+};
+const ui = Object.fromEntries([...document.querySelectorAll("main [id]")].map(el=>[el.id,el]));
+const origin = 0x401000;
+const hex = value => value.toString(16).toUpperCase().padStart(8,"0");
+const addr = value => "0x"+hex(value);
+const seq = value => "#"+String(value).padStart(2,"0");
+const isInputCase = () => ui.scenario.value.startsWith("zero");
+const isArm = () => ui.arch.value==="a64";
+const argument = () => isArm() ? "W0" : "EDI";
+const seed = () => ({zero1:"1",zero0:"0",zeroMissing:"미지정"})[ui.scenario.value];
+const icon = id => '<svg aria-hidden="true"><use href="#i-'+id+'"/></svg>';
+let fixture, steps, completed, selected, cursor, phase, interval, generation=0, runId=0, previous=null, follow;
+// The offline mock shares one execution model between the two browser views.
+// Closing or detaching the inspector must never restart the selected fixture.
+let inspectorWindow=null, closeCheck=null;
+function syncTheme(){
+ if(inspectorWindow && !inspectorWindow.closed){
+   inspectorWindow.document.documentElement.dataset.theme=document.documentElement.dataset.theme;
+ }
+}
+function windowLayout(){
+ const standalone=!!inspectorWindow;
+ const visible=!ui.inspector.hidden;
+ ui.workbench.classList.toggle("single",standalone||!visible);
+ ui.windowState.textContent=standalone?"상세 창 연결됨":visible?"상세 창 표시 중":"상세 창 닫힘 · 기록 보존";
+ ui.openInspector.textContent=visible?"상세 창으로":"상세 보기";
+ ui.detach.innerHTML=standalone?"나란히 보기":"창 분리"+icon("go");
+ if(standalone)ui.openInspector.removeAttribute("aria-controls");
+ else ui.openInspector.setAttribute("aria-controls","inspector");
+ ui.openInspector.setAttribute("aria-expanded",String(visible));
+ ui.popupError.hidden=true;
+ syncTheme();
+ if(steps)matchListing();
+}
+function openInspector(){
+ if(inspectorWindow?.closed)placeInspector(false);
+ ui.inspector.hidden=false;
+ windowLayout();
+ inspectorWindow?.focus();
+ (completed?ui.trace:ui.hideInspector).focus();
+}
+function placeInspector(visible){
+ const child=inspectorWindow;
+ inspectorWindow=null;
+ clearInterval(closeCheck);
+ closeCheck=null;
+ ui.workbench.append(ui.inspector);
+ ui.inspector.hidden=!visible;
+ ui.navigationResult.hidden=true;
+ windowLayout();
+ if(child&&!child.closed)child.close();
+ if(visible)(completed?ui.trace:ui.hideInspector).focus();
+ else ui.openInspector.focus({preventScroll:true});
+}
+function detach(){
+ if(inspectorWindow){placeInspector(true);return;}
+ const child=window.open("about:blank","_blank","popup,width=1030,height=610,resizable=yes");
+ if(!child){ui.popupError.hidden=false;return;}
+ try{
+   inspectorWindow=child;
+   const doc=child.document;
+   doc.title="GhidraRAX Inspector · GPUI 화면 시안";
+   doc.documentElement.lang="ko";
+   doc.head.append(document.querySelector("style").cloneNode(true));
+   doc.body.append(document.querySelector("body > svg").cloneNode(true));
+   const container=doc.createElement("main");
+   container.className="standalone";
+   container.dataset.state=phase;
+   doc.body.append(container);
+   container.append(ui.inspector);
+   // Some browsers skip a pagehide callback when the native close control is used.
+   const closed=()=>{if(child===inspectorWindow)placeInspector(false);};
+   child.addEventListener("pagehide",closed,{once:true});
+   closeCheck=setInterval(()=>{if(child.closed)closed();},250);
+   windowLayout();
+   (completed?ui.trace:ui.hideInspector).focus();
+ }catch{
+   placeInspector(true);
+   ui.popupError.hidden=false;
+ }
+}
+ui.hideInspector.onclick=()=>placeInspector(false);
+ui.openInspector.onclick=openInspector;
+ui.detach.onclick=detach;
+window.addEventListener("pagehide",()=>{
+ clearInterval(closeCheck);
+ if(inspectorWindow&&!inspectorWindow.closed)inspectorWindow.close();
+});
+function updateWindows(state,tone){
+ if(inspectorWindow?.closed)placeInspector(false);
+ if(inspectorWindow)ui.inspector.closest("main").dataset.state=phase;
+ ui.session.textContent="실행 "+seq(runId);
+ ui.sourceFile.textContent=ui.file.textContent;
+ ui.inspectorArch.textContent=isArm()?"AArch64":"x86-64";
+ ui.inspectorStatus.textContent=phase==="stale"?"이전 기록 · 이동 잠김":state;
+ if(phase!=="stale"){
+   const pc=ui.inspector.ownerDocument.createElement("span");
+   pc.className="inspectorPC";
+   pc.textContent="PC "+addr(currentPc());
+   ui.inspectorStatus.append(" · ",pc);
+ }
+ ui.inspectorStatus.dataset.tone=tone;
+ const latest=steps[completed-1];
+ ui.lastChange.replaceChildren();
+ if(phase==="stale"){
+    ui.lastChange.textContent="이전 기록입니다. 선택을 다시 읽어 주세요.";
+    ui.navigationResult.hidden=true;
+ }else if(latest){
+    const line=document.createElement("code");
+    line.textContent=seq(completed)+"  "+hex(latest.at)+"  "+latest.text;
+    const result=document.createElement("strong");
+    result.textContent=latest.summary+(latest.condition?" · "+latest.condition:"");
+    ui.lastChange.append(line,result);
+ }else{
+    ui.lastChange.textContent=phase==="missing"?argument()+" 입력 전에는 실행을 진행하지 않습니다.":
+      phase==="cancelled"?"완료한 명령어가 없습니다.":phase==="running"?"첫 명령어 실행 중":"Run으로 실행하거나 Step으로 한 단계씩 진행하세요.";
+ }
+}
+windowLayout();
+
+function buildSteps(){
+ const arm = isArm(), name = ui.scenario.value;
+ const cpu = cases[ui.arch.value];
+ const [bytes,initial,assembly,pc,total] = cpu[name];
+ const instructions=(name==="zeroMissing" ? cpu.zero0[2] : assembly).split(" / ");
+ const lengths=arm ? instructions.map(()=>4) :
+   ({taken:[5,3,3,3,2],fallthrough:[5,3,3,3,2],stack:[4,4],indirect:[2],call:[5],clear:[2]})[name] || [2,2];
+ fixture={name,initial,pc:Number(pc),total:Number(total),end:origin+bytes.length/2};
+ const dst=arm?"X0":"RAX", z=arm?"Z":"ZF", other=arm?"X1":"RCX";
+ const full="0xFFFFFFFFFFFFFFFF", unknown="미확정";
+ const change=(reg,before,after,why,access)=>({summary:reg+" → "+after,diff:[[reg,before,after]],why,access});
+ const details=[];
+ if(name==="taken"||name==="fallthrough"){
+   const taken=name==="taken";
+   details.push(change(dst,full,"0x10","32비트 레지스터에 쓰면 상위 32비트가 0이 됩니다."));
+   details.push(change(dst,"0x10","0x30","0x10에 0x20을 더했습니다."));
+   if(arm)details.push(change("X1",unknown,"0x55","XOR에 사용할 두 번째 값을 준비했습니다."));
+   details.push(change(dst,"0x30","0x65","0x30과 0x55의 비트별 XOR 결과입니다."));
+   details.push(change(z,arm?unknown:"0",taken?"1":"0",taken?"0x65와 0x65가 같습니다.":"0x65와 0x64가 다릅니다."));
+   details.push({summary:taken?"분기 성립":"분기 불성립",taken,condition:z+" = "+(taken?"1":"0"),target:origin+32,cause:details.length-1});
+ }else if(isInputCase()){
+   const taken=name==="zero0";
+   if(!arm)details.push(change("ZF",unknown,taken?"1":"0","EDI와 EDI의 AND 결과가 0인지 검사했습니다."));
+   details.push({summary:taken?"분기 성립":"분기 불성립",taken,
+       condition:arm?"W0 = "+seed():"ZF = "+(taken?"1":"0"),target:origin+8,cause:arm?null:0});
+ }else if(name==="stack"){
+   details.push({summary:"4바이트 쓰기",diff:[["메모리",unknown,"44 33 22 11"]],
+       why:"게스트 스택의 0x70000004부터 4바이트를 썼습니다.",access:"쓰기 · 0x70000004 – 0x70000007"});
+   details.push(change(other,full,"0x11223344","44 33 22 11을 리틀엔디언으로 읽었습니다.","읽기 · 0x70000004 – 0x70000007"));
+   details[1].cause=0;
+ }else if(name==="clear"){
+   details.push(change(dst,full,"0x0","같은 레지스터를 자기 자신과 XOR했습니다."));
+ }else if(name==="indirect"){
+   details.push({summary:"간접 분기",why:other+"에 지정한 주소로 이동했습니다.",diff:[["PC",addr(origin),addr(fixture.pc)]]});
+ }else if(name==="call"){
+   details.push(arm ? {summary:"X30에 복귀 주소",why:"복귀 주소를 X30에 기록했습니다. SP는 바뀌지 않았습니다.",
+      diff:[["X30","0x1234",addr(origin+4)]]} :
+      {summary:"스택에 복귀 주소",why:"스택 포인터를 8만큼 줄이고 복귀 주소를 썼습니다.",access:"쓰기 · 0x6FFFFFF8 – 0x6FFFFFFF",
+      diff:[["RSP","0x70000000","0x6FFFFFF8"],["[RSP]",unknown,addr(origin+5)]]});
+ }
+ let offset=0;
+ steps=instructions.map((text,i)=>{
+   const at=origin+offset, n=lengths[i];
+   const encoded=bytes.slice(2*offset,2*(offset+n)).match(/../g).join(" ").toUpperCase();
+   const space=text.indexOf(" ");
+   offset+=n;
+   return {at,encoded,text,op:text.slice(0,space),args:text.slice(space+1),next:i===instructions.length-1?fixture.pc:origin+offset,
+      linear:origin+offset,...details[i]};
+ });
+}
+function tokens(step){
+ const colored = step.args.replace(/0x[0-9a-f]+|\b(?:EDI|EAX|RCX|RSP|ECX|[xw]\d+|sp)\b/gi,
+    token=>'<span class="'+(token.startsWith("0x")?"num":"reg")+'">'+token+'</span>');
+ return '<span class="op">'+step.op+'</span> '+colored;
+}
+function currentPc(){
+ return completed ? steps[completed-1].next : origin;
+}
+function listing(){
+ const current=currentPc();
+ const unavailable=phase==="stale";
+ const row=(at,body,external=false)=>{
+    const isPc=!unavailable&&at===current;
+    const location=at===cursor&&!unavailable;
+    const marker=(location?'<span class="cursor" aria-label="Listing 커서">›</span>':"")+(isPc?'<span class="pcFlag">PC</span>':"");
+    return '<div class="listingGrid codeRow'+(external?' external':'')+(isPc?' current':'')+(location?' isCursor':'')+(isPc&&phase==='missing'?' input':'')+'" data-address="'+addr(at)+'"><span class="marker">'+marker+'</span><span class="address">'+hex(at)+'</span>'+body+'</div>';
+ };
+ const rows=steps.map((step,i)=>{
+    const note=unavailable?'':i<completed ? step.summary : (phase==="missing"&&i===completed? argument()+" 입력 필요" : "");
+    return row(step.at,'<span class="bytes">'+step.encoded+'</span><span class="assembly">'+tokens(step)+'</span><span class="note">'+note+'</span>');
+ });
+ if(!unavailable && current>=fixture.end) rows.push(row(current,'<span class="bytes"></span><span class="muted">선택 영역 밖</span><span class="note">다음 PC · 미실행</span>',true));
+ ui.codeRows.innerHTML=rows.join("");
+ matchListing();
+ ui.lastLocation.textContent=unavailable?"이전 원본 · 이동 잠김":"Listing 커서  "+addr(cursor);
+}
+function matchListing(){
+ const source=steps[selected]?.cause;
+ const highlight=!ui.inspector.hidden && phase!=="stale";
+ [...ui.codeRows.children].forEach((element,index)=>{
+    element.classList.toggle("inspect",highlight && index===selected && selected<completed);
+    element.classList.toggle("related",highlight && index===source && fixture.name!=="stack");
+ });
+}
+function explain(){
+ matchListing();
+ const i=selected, step=i>=0 ? steps[i]:null;
+ ui.detailTitle.textContent=step ? "단계 상세 "+seq(i+1) : "단계 상세";
+ ui.inspected.textContent=step?addr(step.at):"";
+ ui.goTo.disabled=!step||phase==="stale";
+ ui.latest.disabled=!completed||follow;
+ ui.reviewState.textContent=completed?(follow?"최신 단계 표시":"기록 검토 중 · "+seq(i+1)+" / "+seq(completed)):"";
+ if(!step){
+   ui.detail.innerHTML=phase==="cancelled"?'<p class="reason">Rerun으로 처음부터 실행할 수 있습니다.</p>':phase==="stale"?'<p class="reason">선택을 다시 읽은 뒤 실행하세요.</p>':phase==="missing"
+     ?'<h3>'+steps[0].text+'</h3><p class="reason">'+argument()+' 값이 없어 이 명령어를 실행하기 전에 멈췄습니다. 0과 1을 각각 넣어 경로를 비교할 수 있습니다.</p>'
+     :'<p class="reason">단계를 실행하면 바뀐 값과 분기 조건을 여기에 표시합니다.</p>';
+   return;
+ }
+ let html='<h3>'+tokens(step)+'</h3>';
+ if(step.target!==undefined){
+   const path=(title,location,chosen)=>'<div class="path'+(chosen?' chosen':'')+'"><span>'+title+'</span><code>'+addr(location)+'</code><small>'+(chosen?'실행 경로':'미실행')+'</small></div>';
+   html+='<p class="reason">'+step.condition+' · '+step.summary+'</p>'+
+     path("분기 목적지",step.target,step.taken)+path("다음 명령어",step.linear,!step.taken);
+ }else{
+   html+='<p class="reason">'+step.why+'</p>';
+   if(step.access)html+='<p class="mono" style="margin-top:9px">'+step.access+'</p>';
+   html+='<div class="diff labels"><span>항목</span><span>실행 전</span><span></span><span>실행 후</span></div>';
+   for(const [name,was,now] of step.diff){
+     html+='<div class="diff"><code>'+name+'</code><code class="'+(was==="미확정"?"unknown":"")+'">'+was+'</code><span class="muted">→</span><code><span class="changeMark">'+now+'</span></code></div>';
+   }
+   html+='<p class="reason">이 단계 직후 PC　<code>'+addr(step.next)+'</code></p>';
+ }
+ ui.detail.innerHTML=html;
+ if(step.cause!=null){
+    const cause=document.createElement("button");
+    cause.className="inline cause";
+    cause.textContent=(fixture.name==="stack"?"값을 쓴 단계":"조건을 만든 단계")+"  "+seq(step.cause+1)+"  "+steps[step.cause].text;
+    cause.onclick=()=>{choose(step.cause); ui.trace.focus({preventScroll:true});};
+    ui.detail.append(cause);
+ }
+}
+function choose(index){
+ if(index<0 || index>=completed)return;
+ selected=index; follow=index===completed-1;
+ const target=ui.trace.children[index];
+ for(const [idx,row] of [...ui.trace.children].entries()) row.setAttribute("aria-selected",String(idx===index));
+ ui.trace.setAttribute("aria-activedescendant",target.id);
+ if(target.offsetTop-ui.trace.offsetTop<ui.trace.scrollTop)ui.trace.scrollTop=target.offsetTop-ui.trace.offsetTop;
+ const bottom=target.offsetTop-ui.trace.offsetTop+target.offsetHeight;
+ if(bottom>ui.trace.scrollTop+ui.trace.clientHeight)ui.trace.scrollTop=bottom-ui.trace.clientHeight;
+ explain();
+}
+function trace(){
+ if(ui.trace.childElementCount>completed){
+   ui.trace.replaceChildren(); ui.trace.removeAttribute("aria-activedescendant");
+ }
+ for(let i=ui.trace.childElementCount;i<completed;i++){
+   const step=steps[i], el=document.createElement("div");
+   el.className="traceRow"; el.id="record-"+i; el.setAttribute("role","option");
+   el.innerHTML='<span class="n">'+seq(i+1)+'</span><span class="address">'+hex(step.at)+'</span><span>'+tokens(step)+'</span><span class="summary">'+step.summary+'</span>';
+   el.onclick=()=>{ui.trace.focus({preventScroll:true});choose(i);};
+   el.ondblclick=()=>navigate(step.at);
+   ui.trace.append(el);
+ }
+ ui.empty.hidden=completed>0;
+ ui.empty.textContent=phase==="cancelled"?"첫 명령어가 끝나기 전에 취소했습니다.":phase==="stale"?"이전 실행에 완료한 명령어가 없습니다.":phase==="missing"?"완료한 명령어가 없습니다.":phase==="running"?"실행 중입니다.":"Run으로 전체를 실행하거나 Step으로 한 단계씩 진행하세요.";
+ ui.trace.tabIndex=completed?0:-1;
+ if(completed)choose(follow?completed-1:selected);
+ else explain();
+}
+
+// Editing a recorded input requires explicit submission to avoid running the old value.
+function refreshActions(){
+ const busy=phase==="running", stale=phase==="stale", missing=phase==="missing";
+ const editing=isInputCase()&&!ui.inputs.hidden;
+ ui.run.disabled=busy||stale||editing;
+ ui.run.querySelector("span").textContent=missing&&!editing?"입력하기":phase==="done"||phase==="cancelled"?"Rerun":"Run";
+ ui.step.disabled=busy||stale||missing||editing||phase==="done"||phase==="cancelled";
+ ui.cancel.disabled=!busy;
+ ui.reset.disabled=busy||stale;
+ ui.openInputs.disabled=busy||stale;
+}
+function showInputs(visible,focus=false){
+ ui.inputs.hidden=!visible;
+ ui.inputs.classList.toggle("needsValue",phase==="missing");
+ refreshActions();
+ ui.openInputs.setAttribute("aria-expanded",String(visible));
+ ui.inputForm.hidden=!isInputCase();
+ ui.inputError.hidden=true;
+ ui.inputValue.removeAttribute("aria-invalid");
+ if(!visible)return;
+ ui.inputTitle.textContent=phase==="missing"?argument()+" 값이 필요합니다":"초기 입력 · 선택한 사례";
+ ui.regLabel.textContent=argument()+" · 32비트";
+ ui.inputValue.value=seed()==="미지정"?"":seed()??"";
+ ui.seeds.textContent=fixture.initial.split("|").join("   ");
+ if(focus && isInputCase()){ui.inputValue.focus();ui.inputValue.select();}
+}
+function navigate(at){
+ if(phase==="stale")return;
+ cursor=at; listing();
+ ui.codeRows.focus({preventScroll:true});
+ ui.announcement.textContent="Listing "+addr(at)+" 이동";
+ ui.navigationResult.textContent="Listing 커서가 "+addr(at)+"로 이동했습니다.";
+ ui.navigationResult.hidden=ui.inspector.hidden;
+}
+function draw(){
+ const stale=phase==="stale", missing=phase==="missing";
+ const labels={ready:["실행 준비","info"],running:["실행 중","info"],paused:["단계 완료","info"],
+   done:[currentPc()===fixture.end?"선택 끝":"선택 영역 이탈","ok"],cancelled:["실행 취소됨","warn"],
+   missing:[argument()+" 입력 필요","missing"],stale:["이전 기록","err"]};
+ const [state,tone]=labels[phase];
+ const pc=currentPc();
+ ui.file.textContent=isArm()?"sample-aarch64.elf":"sample-x64.elf";
+ document.querySelector("main").dataset.state=phase;
+ ui.scopeLabel.textContent=stale?"이전 실행":"게스트 실행";
+ ui.range.textContent=(stale?ui.file.textContent+" · 이전 범위 ":"")+hex(origin)+" – "+hex(fixture.end-1);
+ ui.partial.hidden=phase!=="cancelled";
+ if(phase==="cancelled"){
+   ui.partial.querySelector("strong").textContent=completed?"부분 완료":"실행 전 취소";
+   ui.partial.lastChild.textContent=completed?"마지막으로 끝난 명령어까지 보존했습니다. Rerun은 처음부터 실행합니다.":"완료한 명령어가 없습니다. Rerun은 처음부터 실행합니다.";
+ }
+ refreshActions();
+ ui.jumpPc.disabled=stale;
+ ui.change.disabled=stale;
+ ui.obsolete.hidden=!stale;
+ ui.pcLabel.textContent=stale?"이전 PC":missing||phase==="cancelled"?"중단 PC":"다음 PC";
+ ui.jumpPc.innerHTML=addr(pc)+icon("go");
+ ui.state.dataset.tone=tone;
+ ui.state.innerHTML=icon({info:"run",ok:"branch",warn:"stop",missing:"inputs",err:"lock"}[tone])+state;
+ ui.activeSeed.textContent=isInputCase()?argument()+" = "+seed():"";
+ ui.count.textContent=completed+" / "+steps.length+" 명령어";
+ ui.runId.textContent="실행 "+seq(runId);
+ ui.compare.hidden=previous==null||stale;
+ if(previous){
+   const updated=document.createElement("strong");
+   updated.textContent="현재 실행 "+seq(runId)+"  "+argument()+" = "+seed()+"  ·  "+state+"  ·  PC "+addr(pc);
+   ui.compare.replaceChildren("직전 실행 "+previous+"　→　",updated);
+ }
+ ui.announcement.textContent=state+" · "+ui.count.textContent+" · PC "+addr(pc)+(phase==="cancelled"?" · 재실행은 처음부터 시작합니다.":"");
+ updateWindows(state,tone);
+ listing();trace();
+}
+function halt(){
+ clearInterval(interval);generation++;
+}
+function begin(){
+ halt();
+ runId++;
+ completed=0;selected=-1;follow=true;cursor=origin;
+ ui.navigationResult.hidden=true;
+ phase="ready";
+ ui.trace.replaceChildren();ui.trace.removeAttribute("aria-activedescendant");
+ showInputs(false);
+}
+function loadExample(){
+ previous=null;buildSteps();begin();
+ completed=fixture.total;
+ phase=completed?"done":"missing";
+ showInputs(phase==="missing");
+ draw();
+}
+function advance(){
+ if(fixture.total===0){
+    phase="missing"; halt();showInputs(true,true);
+ }else{
+    completed++;
+    if(completed===steps.length){phase="done";halt();}
+    else if(phase!=="running")phase="paused";
+ }
+ draw();
+}
+function run(){
+ if(phase==="missing"){showInputs(true,true);return;}
+ if(phase==="done"||phase==="cancelled"){previous=null;begin();}
+ if(phase==="running"||phase==="stale")return;
+ showInputs(false);
+ phase="running";draw();
+ const atStart=generation;
+ interval=setInterval(()=>{if(generation===atStart)advance();},400);
+}
+const emblemView=document.getElementById("emblemView");
+ui.showEmblem.onclick=()=>emblemView.showModal();
+emblemView.onclick=event=>{
+ if(event.target!==emblemView)return;
+ const box=emblemView.getBoundingClientRect();
+ if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)emblemView.close();
+};
+ui.run.onclick=run;
+ui.step.onclick=()=>{showInputs(false);advance();};
+ui.cancel.onclick=()=>{halt();phase="cancelled";draw();ui.run.focus();};
+ui.reset.onclick=()=>{previous=null;begin();draw();ui.run.focus();};
+ui.latest.onclick=()=>{choose(completed-1);ui.trace.focus();};
+ui.openInputs.onclick=()=>showInputs(ui.inputs.hidden,true);
+ui.closeInputs.onclick=()=>{showInputs(false);ui.openInputs.focus();};
+ui.inputs.onkeydown=event=>{
+ if(event.key==="Escape"){event.preventDefault();ui.closeInputs.click();}
+};
+ui.inputValue.oninput=()=>{
+ ui.inputValue.removeAttribute("aria-invalid");
+ ui.inputError.hidden=true;
+};
+ui.inputForm.onsubmit=event=>{
+ event.preventDefault();
+ if(phase==="running"||phase==="stale"||!isInputCase())return;
+ const input=ui.inputValue.value.trim();
+ const fail=message=>{
+   ui.inputValue.setAttribute("aria-invalid","true");
+   ui.inputError.hidden=false;ui.inputError.textContent=message;
+   ui.inputValue.focus();
+ };
+ if(!input)return fail("초기값이 비어 있습니다. 0을 쓰려면 0을 입력하세요.");
+ if(!/^(?:[0-9]+|0x[0-9a-f]+)$/i.test(input))return fail("10진수 또는 0x로 시작하는 16진수로 입력하세요.");
+ const value=BigInt(input);
+ if(value>0xffffffffn)return fail("32비트 범위를 넘었습니다. 최댓값은 0xFFFFFFFF입니다.");
+ if(value>1n)return fail("기록된 예제 값은 0과 1입니다. 둘 중 하나를 입력하세요.");
+ previous=seq(runId)+"  "+argument()+" = "+seed()+"  ·  "+ui.state.textContent+"  ·  PC "+addr(currentPc());
+ ui.scenario.value="zero"+value;
+ buildSteps();begin();run();
+};
+ui.trace.onkeydown=event=>{
+ if(!completed)return;
+ if(event.key==="Enter"){event.preventDefault();navigate(steps[selected].at);return;}
+ const target={ArrowDown:Math.min(completed-1,selected+1),ArrowUp:Math.max(0,selected-1),Home:0,End:completed-1}[event.key];
+ if(target!==undefined){event.preventDefault();choose(target);}
+};
+ui.codeRows.onkeydown=event=>{
+ if(event.key==="Escape"){event.preventDefault();if(!ui.inspector.hidden)openInspector();else ui.openInspector.focus();}
+};
+ui.goTo.onclick=()=>navigate(steps[selected].at);
+ui.jumpPc.onclick=()=>navigate(currentPc());
+ui.change.onclick=()=>{halt();phase="stale";showInputs(false);draw();ui.reload.focus();};
+ui.reload.onclick=()=>{previous=null;begin();draw();ui.run.focus();};
+ui.arch.onchange=ui.scenario.onchange=loadExample;
+ui.theme.onclick=()=>{
+ const root=document.documentElement;
+ const light=root.dataset.theme==="dark";
+ root.dataset.theme=light?"light":"dark";
+ ui.theme.querySelector("span").textContent=light?"어두운 테마":"밝은 테마";
+ syncTheme();
+};
+loadExample();
+</script>
+</body>
+</html>

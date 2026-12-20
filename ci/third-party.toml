@@ -1,0 +1,47 @@
+# No upstream code has been incorporated into a shipping binary at stage 0.
+[distribution]
+zip = []
+separate = []
+test_only = ["capstone", "unicorn", "qemu"]
+external_host = ["ghidra"]
+
+[ports.qemu]
+version = "11.1.4"
+repo = "https://github.com/qemu/qemu"
+revision = "d82d183997549b1c62836a19621dad1cb48fbaf5"
+source = "tcg/optimize.c"
+sha256 = "6d3193b32b02056d8e85e6dc1a144e50ecfc5b906be763a7f087691e21303100"
+functions = ["fold_and", "fold_or", "fold_xor", "fold_xx_to_i", "args_are_copies", "ts_are_copies"]
+notice = "Copyright (c) 2010 Samsung Electronics."
+upstream_license = "MIT"
+review_basis = "MIT"
+module = "rax-core"
+usage = "planned-source-port"
+status = "pending"
+
+[ports.unicorn]
+version = "2.1.4"
+repo = "https://github.com/unicorn-engine/unicorn"
+revision = "8028ec436f2d9376525352dd38ed9ed6b9f6be10"
+source = "qemu/target/i386/cc_helper_template.h"
+sha256 = "a8628076888be528d46eb455dbfa9067d20ecb232c7600d87c3624eadc85a659"
+functions = ["compute_all_add", "compute_all_sub"]
+notice = "Copyright (c) 2008 Fabrice Bellard"
+upstream_license = "LGPL-2.0-or-later"
+review_basis = "LGPL-2.1-or-later"
+module = "rax-core"
+usage = "planned-static-link-to-rax-worker"
+status = "pending"
+
+[reference.ghidra]
+version = "12.2"
+license = "Apache-2.0"
+[reference.capstone]
+version = "5.0.9"
+license = "BSD-3-Clause"
+[reference.unicorn]
+version = "2.1.4"
+license = "GPL-2.0-only"
+[reference.qemu]
+version = "11.1.4"
+license = "GPL-2.0-only with file-specific terms"

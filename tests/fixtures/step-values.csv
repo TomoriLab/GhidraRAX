@@ -1,0 +1,11 @@
+case_id,lhs,rhs,expected_accumulator,expected_flags,spec,oracle_sources
+x64_add_eax_ecx,123456780000000f,1,10,10,Intel-SDM-093-Vol2-ADD,integer-spec|unicorn
+x64_sub_eax_ecx,1234567800000000,1,ffffffff,95,Intel-SDM-093-Vol2-SUB,integer-spec|unicorn
+x64_add_rax_rcx,7fffffffffffffff,1,8000000000000000,894,Intel-SDM-093-Vol2-ADD,integer-spec|unicorn
+x64_sub_rax_rcx,100000000,1,ffffffff,14,Intel-SDM-093-Vol2-SUB,integer-spec|unicorn
+x64_cmp_eax_ecx,1234567800000065,65,1234567800000065,44,Intel-SDM-093-Vol2-CMP,integer-spec|unicorn
+x64_cmp_eax_65,1234567800000065,65,1234567800000065,44,Intel-SDM-093-Vol2-CMP,integer-spec|unicorn
+x64_cmp_eax_64,1234567800000065,64,1234567800000065,0,Intel-SDM-093-Vol2-CMP,integer-spec|unicorn
+x64_add_eax_20,12345678fffffff0,20,10,1,Intel-SDM-093-Vol2-ADD,integer-spec|unicorn
+a64_eor_w0_w0_w1,1234567800000030,55,65,a,Arm-DDI0602-2024-12-EOR-shifted-register,integer-spec|unicorn
+a64_eor_w0_w0_w0,1234567800000030,30,0,a,Arm-DDI0602-2024-12-EOR-shifted-register,integer-spec|unicorn
