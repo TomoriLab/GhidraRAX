@@ -8,7 +8,7 @@ def junit = new File(toolsDir, 'downloads/junit-platform-console-standalone-1.13
 def reportDir = layout.buildDirectory.dir('reports/rax')
 def metadataFile = System.getenv('RAX_BUILD_INFO')
 def nativeDir = System.getenv('RAX_NATIVE_DIR')
-def noticesFile = System.getenv('RAX_CARGO_NOTICES')
+def noticesDir = System.getenv('RAX_NOTICES_DIR')
 def checks = new File(toolsDir, 'downloads/checkstyle-14.5.0-all.jar')
 
 sourceSets.test.java.srcDir '../tests/java'
@@ -66,23 +66,15 @@ if (metadataFile) {
             into 'GhidraRAX/os/linux_x86_64'
             filePermissions { unix('0755') }
         }
-        from(file('../THIRD_PARTY_NOTICES')) { into 'GhidraRAX' }
-        if (noticesFile) {
-            from(file(noticesFile)) { into 'GhidraRAX/licenses' }
+        if (noticesDir) {
+            from(file(noticesDir)) { into 'GhidraRAX' }
         }
-        from(file('../licenses/unicorn')) { into 'GhidraRAX/licenses/unicorn' }
-        from(file('../crates/rax-core/src/domain/instruction/unicorn.rs')) {
-            into 'GhidraRAX/licenses/unicorn'
-        }
-        from(file('../LICENSE')) { into 'GhidraRAX/licenses' }
-        from(file('../ci/third-party.toml')) { into 'GhidraRAX/licenses' }
-        from(file('../crates/rax-core/src/domain/instruction/qemu.rs')) { into 'GhidraRAX/licenses' }
     }
 }
 buildExtension {
     exclude 'gradle/**'
     doFirst {
-        if (!metadataFile || !nativeDir || !noticesFile || !file(noticesFile).isFile()) {
+        if (!metadataFile || !nativeDir || !noticesDir || !file(noticesDir + '/THIRD_PARTY_NOTICES').isFile()) {
             throw new GradleException('Run the repository packaging check to bind the JAR to the Rust build.')
         }
     }

@@ -108,10 +108,11 @@ CodeBrowser에서 새 플러그인 설정을 열어 **GhidraRAX**를 활성화�
 이력 시험은 실제 PR의 증명으로 쓸 수 없다. 문서와 코드의 의존 경계는
 [계층 규칙][layers]과 [구현 계획][plan]을 따른다.
 
-설치 ZIP의 `THIRD_PARTY_NOTICES`와 `licenses/cargo.txt`에서 Rust 의존성별
-출처와 고지를 확인한다. [보완 목록](../ci/cargo-notices.toml) 중
-`pathfinder_geometry`는 소스 헤더, `seahash`는 Cargo의 라이선스 선언을
-근거로 기록했다. 두 항목은 공개 전 별도 확인이 필요하다.
+**About → Licenses**에는 두 이식물의 저작권자와 전문 경로가 있다.
+원본 고지는 Rust 소스와 [라이선스 디렉터리](../licenses/README.ko.md)에 보존한다.
+설치 ZIP과 워커 대응 소스 ZIP은 `THIRD_PARTY_NOTICES`와 `licenses/`를 공유한다.
+`pathfinder_geometry`와 `seahash`의 저작권 자료를 보완한 경위는
+[보완 목록](../ci/cargo-notices.toml)에서 확인한다.
 
 가상 화면 결과와 실제 KDE Plasma 인수는 구분한다. 별도 X11·Wayland 세션의
 한글 입력, 배율과 포커스 복귀는 사람이 확인해야 한다. 수동 인수의 환경과

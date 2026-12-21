@@ -35,6 +35,12 @@
 
 ### Fixed
 
+- Both verification archives now contain the same license tree. The QEMU
+  grant and original Unicorn notice remain in the code and are checked
+  separately under `licenses/`. About lists both worker adaptations.
+- Include pinned Rust runtime notices, the original MPL source package,
+  additional attribution files and separate coverage report licenses.
+
 - Overlapping guest memory accesses preserve known bits and unknown reasons.
 - Wide CPU traces use byte-bounded batches and paged history. Reading an
   older step preserves the Inspector cursor.

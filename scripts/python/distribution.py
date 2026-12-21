@@ -2,11 +2,12 @@
 
 import os
 import re
+import tempfile
 import uuid
 import zipfile
 from pathlib import Path
 
-from . import ghidra, notices, relink, version
+from . import ghidra, licenses, notices, relink, version
 from .common import REPORTS, ROOT, require, run, sha256, toml, write_json
 
 BACKENDS = ("X11", "Wayland")
@@ -41,14 +42,17 @@ def assemble(metadata, native, *, tests=False, agent=None, process_env=None):
     env = {
         "RAX_BUILD_INFO": str(manifest),
         "RAX_NATIVE_DIR": str(native),
-        "RAX_CARGO_NOTICES": str(notices.render()),
     }
     if agent:
         env["RAX_JAVA_AGENT"] = agent
     tasks = ["clean", "compileTestJava"]
     if tests:
         tasks.append("test")
-    ghidra.gradle(*tasks, "buildExtension", env=env, log="build-extension")
+    notices.render(process_env=process_env)
+    with tempfile.TemporaryDirectory(prefix="rax-notices-") as folder:
+        licenses.copy_bundle(Path(folder))
+        env["RAX_NOTICES_DIR"] = folder
+        ghidra.gradle(*tasks, "buildExtension", env=env, log="build-extension")
     package = ghidra.EXTENSION / "dist" / version.filename(metadata)
     require(package.is_file(), "Gradle did not emit the expected extension")
     known = {binary: native / binary for binary in version.BINS}
@@ -56,6 +60,7 @@ def assemble(metadata, native, *, tests=False, agent=None, process_env=None):
         package, metadata, known, packaged=ghidra.package_files(), process_env=process_env
     )
     with zipfile.ZipFile(package) as zipped:
+        licenses.check_bundle(zipped, version.BASE)
         built = ghidra.EXTENSION / "build/libs/GhidraRAX.jar"
         require(zipped.read(version.JAR) == built.read_bytes(), "different JAR in extension")
     return package

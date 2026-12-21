@@ -1,5 +1,5 @@
 # Cargo archives without standalone notices. Each reference is bound to Cargo.lock.
-# Additional notices are copied from the commit recorded in the published archive.
+# Supplements use a recorded upstream revision or explicitly identified Debian metadata.
 
 [packages.accesskit]
 version = "0.24.1"
@@ -70,7 +70,10 @@ files = [
 [packages.pathfinder_geometry]
 version = "0.5.1"
 revision = "a5e98fac00f433fe2ff4b2135383d82491b8bfc5"
-basis = "source-header"
+basis = "debian-copyright"
+file = "pathfinder_geometry-debian-copyright.txt"
+deb_url = "https://deb.debian.org/debian/pool/main/r/rust-pathfinder-geometry/librust-pathfinder-geometry-dev_0.5.1-1+b2_amd64.deb"
+deb_sha256 = "eb245eb788ff22903ef3b92ba39718ba7efbe4f09bb2f9007b9a38dc8c1dcdcc"
 
 [packages.pathfinder_simd]
 version = "0.5.7"
@@ -102,7 +105,10 @@ files = [
 [packages.seahash]
 version = "4.1.0"
 revision = "94b632aeac099031c373599313d5b5f0acbbaec0"
-basis = "manifest-only"
+basis = "debian-copyright"
+file = "seahash-debian-copyright.txt"
+deb_url = "https://deb.debian.org/debian/pool/main/r/rust-seahash/librust-seahash-dev_4.1.0-1+b2_amd64.deb"
+deb_sha256 = "84d7a84a4802198d9bf7336280feb1863c78adff1d1983fa2b11d3dff52b3bcd"
 
 [packages.spirv]
 version = "0.4.0+sdk-1.4.341.0"
@@ -145,6 +151,8 @@ files = [
 ]
 
 [checksums]
+"pathfinder_geometry-debian-copyright.txt" = "35aadf3ea3108cddd08dab781a88d7e836f2eda1287debf86813244f14b59544"
+"seahash-debian-copyright.txt" = "268296361f3ec03e3dfb8a893c35318226119c818f5e8b7866d209e24beda60f"
 "accesskit-LICENSE-APACHE.txt" = "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
 "accesskit-LICENSE-MIT.txt" = "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
 "accesskit-LICENSE.chromium.txt" = "845022e0c1db1abb41a6ba4cd3c4b674ec290f3359d9d3c78ae558d4c0ed9308"

@@ -31,6 +31,15 @@ CodeBrowser의 Listing에서 명령 전체를 연속으로 선택한 뒤
   나눈다. 한 단계의 판정 메시지가 523,264바이트를 넘으면 해당 단계를 반영하기
   전에 `Limit`으로 멈춘다. 조회 창은 최대 64단계이며 원본 기록은 유지한다.
 
+## 이식 코드의 고지
+
+QEMU 이식물은 [MIT 전문](../licenses/qemu/LICENSE)과
+[출처](../licenses/qemu/NOTICE.md)를 제공한다. Unicorn 이식물은
+[원본 고지](../licenses/unicorn/HEADER)와
+[두 버전의 라이선스](../licenses/unicorn/NOTICE.md)를 제공한다.
+원본 헤더는 두 Rust 소스에도 남겨 둔다. 설치 ZIP과 워커 대응 소스 ZIP의
+[검사 기준](../licenses/README.ko.md)을 함께 확인한다.
+
 ## 재현 검사
 
 ```sh

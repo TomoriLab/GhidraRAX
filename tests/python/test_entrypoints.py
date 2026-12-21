@@ -43,6 +43,47 @@ class EntryPoints(unittest.TestCase):
         )
         self.assertEqual(check.returncode, 0, check.stderr)
 
+    def test_isolated_debian_checker_imports_without_packaging_tools(self):
+        import sys
+        from unittest.mock import patch
+
+        from scripts.python import debian
+        from scripts.python.common import CheckError
+
+        self.report.mkdir()
+        archive = self.report / "input.zip"
+        archive.write_bytes(b"unverified test data")
+
+        def check_import(command, *, timeout):
+            self.assertEqual(command[:2], ["docker", "run"])
+            mount = next(arg for arg in command if arg.endswith(":/input:ro"))
+            folder = Path(mount.removesuffix(":/input:ro"))
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-B",
+                    "-c",
+                    "import sys; sys.path.insert(0, '.'); from scripts.python.debian import installed",
+                ],
+                cwd=folder,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            # Importing the isolated checker does not prove an installation took place.
+            return ""
+
+        with (
+            patch.object(debian, "REPORTS", self.report),
+            patch.object(debian, "packages", return_value=self.report),
+            patch.object(debian, "run", side_effect=check_import),
+            self.assertRaisesRegex(CheckError, "missing Debian profile evidence"),
+        ):
+            debian.container(archive)
+
     def test_required_files(self):
         for name in (
             "AGENTS.md",

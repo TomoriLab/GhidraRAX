@@ -7,7 +7,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from . import integration
+from . import integration, licenses
 from .common import REPORTS, ROOT, require, run, sha256, toml, write_json
 
 SOURCE = Path("crates/rax-core/src/domain/instruction/unicorn.rs")
@@ -63,9 +63,7 @@ def collect(work, identity):
         target = work / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, target)
-    shutil.copytree(ROOT / "licenses/unicorn", work / "licenses/unicorn")
-    shutil.copy2(ROOT / "THIRD_PARTY_NOTICES", work)
-    shutil.copy2(REPORTS / "cargo.txt", work / "licenses/cargo.txt")
+    licenses.copy_bundle(work)
     for dataset in ("x86", "process"):
         shutil.copytree(ROOT / "tests/fixtures" / dataset, work / "tests/fixtures" / dataset)
     pristine = work / "original"
@@ -181,6 +179,7 @@ def build(archive, original, metadata):
                     z.write(path, path.relative_to(directory))
         unpacked = directory / "rebuild"
         with zipfile.ZipFile(source) as z:
+            licenses.check_bundle(z, work.name + "/")
             z.extractall(unpacked)
         rebuilt = unpacked / work.name
         run(["sha256sum", "--check", "--quiet", "SHA256SUMS"], rebuilt)

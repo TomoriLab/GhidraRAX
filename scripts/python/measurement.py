@@ -4,11 +4,22 @@ import json
 import os
 import re
 import shlex
+import shutil
 import tempfile
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
-from . import coverage, distribution, ghidra, integration, linux_reference, process_checks, product
+from . import (
+    coverage,
+    distribution,
+    ghidra,
+    integration,
+    licenses,
+    linux_reference,
+    process_checks,
+    product,
+)
 from .bootstrap import RUST, checked
 from .common import JDK, REPORTS, ROOT, CheckError, require, run, sha256, toml, write_json
 
@@ -263,7 +274,25 @@ def jvm(folder, env, metadata, cfg):
     return result
 
 
+def report_notices():
+    # The workflow retains HTML even on a failed measurement. Supply the resource
+    # notices before generating either report, independently of the product ZIP.
+    folder = REPORTS / "coverage/licenses"
+    folder.mkdir(parents=True, exist_ok=True)
+    for item in ("NOTICE.md", "LLVM-LICENSE.txt", "EPL-2.0.txt"):
+        shutil.copyfile(ROOT / "licenses/reports" / item, folder / item)
+    with zipfile.ZipFile(checked("jacoco_cli")) as jar:
+        (folder / "JaCoCo-about.html").write_bytes(jar.read("about.html"))
+    shutil.copyfile(ROOT / "LICENSE", folder / "LICENSE")
+    for name in licenses.BUNDLED:
+        if name.startswith(("qemu/", "unicorn/")):
+            dest = folder / name
+            dest.parent.mkdir(exist_ok=True)
+            shutil.copyfile(ROOT / "licenses" / name, dest)
+
+
 def measure(revision):
+    report_notices()
     cfg = toml(ROOT / "ci/stage.toml")
     metadata = distribution.info(revision)
     (ROOT / "target").mkdir(exist_ok=True)

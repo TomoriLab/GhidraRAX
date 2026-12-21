@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+import os
 import re
+import shutil
 import tarfile
 import tomllib
 from pathlib import Path, PurePosixPath
@@ -11,7 +13,23 @@ from .common import REPORTS, ROOT, require, run, sha256, toml
 from .relink import component_closure
 
 SUPPLEMENTS = ROOT / "licenses/cargo"
-FILE = re.compile(r"^(?:licen[cs]e|copying|copyright|notices?|authors)(?:[-.].*)?$", re.IGNORECASE)
+FILE = re.compile(
+    r"^(?:(?:unlicen[cs]e|licen[cs]e|copying|copyright|notices?|authors|ftl|ofl)(?:[-.].*)?"
+    r"|.+[_.-]licen[cs]e(?:[.-].*)?)$",
+    re.IGNORECASE,
+)
+MPL_SOURCE = "option-ext-0.2.0.crate"
+# The bundled FreeType sources point to additional notices in READMEs and C headers.
+FREETYPE_NOTICES = {
+    "freetype2/src/bdf/README": 0,
+    "freetype2/src/pcf/README": 0,
+    "freetype2/src/base/fthash.c": 2,
+    "freetype2/include/freetype/internal/fthash.h": 2,
+    "freetype2/src/autofit/ft-hb.c": 1,
+    "freetype2/src/autofit/ft-hb.h": 1,
+    "freetype2/src/gzip/zlib.h": 1,
+    "freetype2/docs/GPLv2.TXT": 0,
+}
 
 
 def read_archive(archive, package, expected):
@@ -30,9 +48,25 @@ def read_archive(archive, package, expected):
                 docs[key] = crate.extractfile(member).read()
         manifest = tomllib.loads(docs.pop("Cargo.toml").decode())["package"]
         revision = json.loads(docs.pop(".cargo_vcs_info.json", b"{}")).get("git", {}).get("sha1")
-        if not docs and manifest["name"] == "pathfinder_geometry":
-            body = crate.extractfile(f"{package}/src/lib.rs").read()
-            docs["src/lib.rs (file header)"] = body.split(b"\n//!")[0]
+        if manifest["name"] == "pathfinder_geometry":
+            for member in crate.getmembers():
+                if member.name.startswith(f"{package}/src/") and member.name.endswith(".rs"):
+                    body = crate.extractfile(member).read()
+                    header = body.split(b"\n\n", 1)[0]
+                    require(
+                        b"The Pathfinder Project Developers" in header,
+                        "missing Pathfinder attribution",
+                    )
+                    docs[member.name.removeprefix(package + "/") + " (file header)"] = header
+        if manifest["name"] == "freetype-sys":
+            for name, comments in FREETYPE_NOTICES.items():
+                raw = crate.extractfile(f"{package}/{name}").read()
+                if comments:
+                    parts = raw.split(b"*/", comments)
+                    require(len(parts) > comments, f"FreeType: missing notice in {name}")
+                    docs[name + " (file header)"] = b"*/".join(parts[:-1]) + b"*/"
+                else:
+                    docs[name] = raw
     return manifest, revision, docs
 
 
@@ -58,26 +92,39 @@ def supplement(config, manifest, revision, files):
                 source = filename.removeprefix(project + "-").removesuffix(".txt")
                 link = f"{manifest['repository']}/blob/{revision}/{source}"
                 files[link] = path.read_bytes()
-        case "source-header":
+        case "debian-copyright":
+            filename = record["file"]
+            path = SUPPLEMENTS / filename
             require(
-                name == "pathfinder_geometry"
-                and b"The Pathfinder Project Developers" in files["src/lib.rs (file header)"],
-                "missing Pathfinder attribution",
+                filename == name + "-debian-copyright.txt"
+                and path.is_file()
+                and not path.is_symlink()
+                and sha256(path) == config["checksums"][filename],
+                f"{name}: changed Debian notice",
             )
-            return "Published source header only. Review before distribution."
-        case "manifest-only":
-            require(name == "seahash" and manifest["license"] == "MIT", "unknown notice gap")
-            # The archive and repository have no separate license file at this revision.
-            files["Standard MIT grant (project license body, no substituted attribution)"] = (
-                (ROOT / "LICENSE").read_bytes().split(b"\n\n", 2)[2]
-            )
-            return "Cargo metadata only. Upstream copyright notice requires separate review."
+            files["Debian copyright metadata for " + name] = path.read_bytes()
+            return f"Supplement from {record['deb_url']} (package SHA-256 {record['deb_sha256']})."
         case _:
             raise ValueError("unknown notice origin")
     return "Additional notice from the recorded upstream revision."
 
 
-def render():
+def copy_runtime(process_env):
+    # Coverage and uninstrumented packages can be built by different Rust toolchains.
+    sysroot = Path(run(["rustc", "--print", "sysroot"], env=process_env).strip())
+    copyright_file = sysroot / "share/doc/rust/COPYRIGHT-library.html"
+    approved = toml(ROOT / "ci/third-party.toml")["rust_library"]["reports"]
+    toolchain = (os.environ if process_env is None else process_env).get("RUSTUP_TOOLCHAIN")
+    require(
+        copyright_file.is_file() and sha256(copyright_file) == approved.get(toolchain),
+        "unverified Rust standard library copyright report",
+    )
+    shutil.copyfile(copyright_file, REPORTS / "COPYRIGHT-library.html")
+
+
+def render(*, process_env=None):
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    copy_runtime(process_env)
     targets = {name: component_closure(name) for name in ("rax-worker", "rax-ui")}
     desired = set.union(*targets.values())
     locked = {(p["name"], p["version"]): p for p in toml(ROOT / "Cargo.lock")["package"]}
@@ -86,6 +133,7 @@ def render():
     packages = {(p["name"], p["version"]): p for p in metadata["packages"]}
     used = set()
     documents = {}
+    supplied_sources = set()
     index = [
         "Rust build inputs for Linux x86-64",
         "Includes normal and build dependencies. Package declarations are reproduced as recorded.",
@@ -115,8 +163,15 @@ def render():
                 "Cargo license: " + manifest["license"],
                 "Archive SHA-256: " + expected,
                 f"https://crates.io/crates/{name}/{version}",
+                f"Source: https://static.crates.io/crates/{name}/{package}.crate",
             ]
         )
+        if "MPL-2.0" in manifest["license"]:
+            require(archive.name == MPL_SOURCE, f"{name}: review new MPL source obligations")
+            shutil.copyfile(archive, REPORTS / MPL_SOURCE)
+            require(sha256(REPORTS / MPL_SOURCE) == expected, "changed MPL source archive")
+            supplied_sources.add(archive.name)
+            index.append("MPL-2.0 source supplied unmodified in licenses/mpl/" + archive.name)
         if config["packages"].get(name, {}).get("version") == version:
             used.add(name)
             index.append(supplement(config, manifest, revision, files))
@@ -128,6 +183,7 @@ def render():
             documents[digest] = text
             index.append(f"{digest}  {source}")
     require(used == config["packages"].keys(), "stale Rust notice supplements")
+    require(supplied_sources == {MPL_SOURCE}, "missing MPL source archive")
     content = ["\n".join(index).encode()]
     for digest, text in sorted(documents.items()):
         content.extend([f"\n\n--- SHA-256 {digest} ---\n".encode(), text])

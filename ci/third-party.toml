@@ -7,6 +7,9 @@ test_only = ["capstone", "unicorn", "qemu"]
 external_host = ["ghidra"]
 
 [ports.qemu]
+header_file = "licenses/qemu/LICENSE"
+header_sha256 = "1111d728a0371e0e686f056ea6b586b70f1749d91677905b8b15e797dd8dcb72"
+notice_file = "licenses/qemu/NOTICE.md"
 version = "11.1.4"
 repo = "https://github.com/qemu/qemu"
 revision = "d82d183997549b1c62836a19621dad1cb48fbaf5"
@@ -29,6 +32,9 @@ ranges_sha256 = "2111aae4e9c8633fbbb5c00f5055773a61f5e87b9e09c2e914096ca18150a6d
 ported_sha256 = "27f9ed07eb644cd809d6d5948b960252095010fa53453e22a2f02d7512c40ed0"
 
 [ports.unicorn]
+header_file = "licenses/unicorn/HEADER"
+header_sha256 = "58d42a8c7c1d8c8637069583f0dd9698247eb44257e1337cd0390064db3e32ef"
+notice_file = "licenses/unicorn/NOTICE.md"
 version = "2.1.4"
 repo = "https://github.com/unicorn-engine/unicorn"
 revision = "8028ec436f2d9376525352dd38ed9ed6b9f6be10"
@@ -79,3 +85,8 @@ license = "licenses/unicorn/COPYING.LESSER"
 license_sha256 = "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
 original_license = "licenses/unicorn/COPYING.LIB-2.0"
 original_license_sha256 = "cc535c21133c895b56b374c8a1dc1eb948d99003ed2b47372069456b62f42b24"
+
+# rustup ships the standard-library notice independently of registry crates.
+[rust_library.reports]
+"1.100.1" = "626556344c12679d7cab2c1aa2ce80de01937b62c2c88c62f0650a469be18799"
+"nightly-2026-12-20" = "616159a339ed00105f53a286715c94f055435452833b93b2bc9773d9452f484a"

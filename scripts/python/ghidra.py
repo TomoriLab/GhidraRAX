@@ -214,18 +214,11 @@ def test():
 
 
 def package_files():
+    # The isolated Debian host receives only the installer and its runtime modules.
+    from . import licenses
+
     return {
-        "GhidraRAX/THIRD_PARTY_NOTICES": ROOT / "THIRD_PARTY_NOTICES",
-        "GhidraRAX/licenses/cargo.txt": REPORTS / "cargo.txt",
-        **{
-            "GhidraRAX/licenses/unicorn/" + n: ROOT / "licenses/unicorn" / n
-            for n in ("NOTICE.md", "COPYING.LESSER", "COPYING.LIB-2.0", "RELINK.md")
-        },
-        "GhidraRAX/licenses/unicorn/unicorn.rs": ROOT
-        / "crates/rax-core/src/domain/instruction/unicorn.rs",
+        **{"GhidraRAX/" + name: file for name, file in licenses.bundle_files().items()},
         "GhidraRAX/Module.manifest": EXTENSION / "Module.manifest",
         "GhidraRAX/lib/GhidraRAX-src.zip": EXTENSION / "build/tmp/src/GhidraRAX-src.zip",
-        "GhidraRAX/licenses/LICENSE": ROOT / "LICENSE",
-        "GhidraRAX/licenses/third-party.toml": ROOT / "ci/third-party.toml",
-        "GhidraRAX/licenses/qemu.rs": ROOT / "crates/rax-core/src/domain/instruction/qemu.rs",
     }

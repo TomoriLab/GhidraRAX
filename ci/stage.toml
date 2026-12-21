@@ -169,6 +169,10 @@ required_files = [
     "extension/src/main/java/ghidrarax/presentation/execution/RunPanel.java",
     "extension/src/main/java/ghidrarax/presentation/process/ProcessPanel.java",
     "extension/src/main/java/ghidrarax/presentation/records/RecordPanel.java",
+    "licenses/README.ko.md",
+    "licenses/artwork/EB-GARAMOND-OFL.txt",
+    "licenses/artwork/GHIDRA-LICENSE",
+    "licenses/artwork/NOTICE.md",
     "licenses/cargo/accesskit-LICENSE-APACHE.txt",
     "licenses/cargo/accesskit-LICENSE-MIT.txt",
     "licenses/cargo/accesskit-LICENSE.chromium.txt",
@@ -177,12 +181,30 @@ required_files = [
     "licenses/cargo/lyon-LICENSE-MIT.txt",
     "licenses/cargo/pathfinder-LICENSE-APACHE.txt",
     "licenses/cargo/pathfinder-LICENSE-MIT.txt",
+    "licenses/cargo/pathfinder_geometry-debian-copyright.txt",
     "licenses/cargo/profiling-LICENSE-APACHE.txt",
     "licenses/cargo/profiling-LICENSE-MIT.txt",
     "licenses/cargo/rspirv-LICENSE.txt",
     "licenses/cargo/rust_debug-LICENSE.txt",
+    "licenses/cargo/seahash-debian-copyright.txt",
     "licenses/cargo/taffy-LICENSE.txt",
     "licenses/cargo/xim-rs-LICENSE.txt",
+    "licenses/freetype/FTL.TXT",
+    "licenses/gradle/LICENSE",
+    "licenses/gradle/NOTICE",
+    "licenses/gradle/NOTICE.md",
+    "licenses/mpl/option-ext-0.2.0.LICENSE",
+    "licenses/qemu/LICENSE",
+    "licenses/qemu/NOTICE.md",
+    "licenses/reports/EPL-2.0.txt",
+    "licenses/reports/LLVM-LICENSE.txt",
+    "licenses/reports/NOTICE.md",
+    "licenses/rust/COPYRIGHT",
+    "licenses/rust/LICENSE-APACHE",
+    "licenses/rust/LICENSE-MIT",
+    "licenses/uchu/NOTICE.md",
+    "licenses/uchu/UNLICENSE",
+    "licenses/unicorn/HEADER",
     "licenses/unicorn/NOTICE.md",
     "licenses/unicorn/RELINK.md",
     "pyproject.toml",
@@ -282,6 +304,7 @@ required_tests = [
     "extension/src/test/java/ghidrarax/infrastructure/ipc/TransportTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/ipc/WorkerFailureTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/records/LocalRecordsTest.java",
+    "extension/src/test/java/ghidrarax/presentation/about/AboutPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/analysis/FunctionPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/analysis/PathPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/cpu/CpuPanelTest.java",
@@ -325,21 +348,61 @@ required_tests = [
 ".cargo/ci.toml" = "f01c8bcb34d0a56ae0e4c2c55837dc02fdca61ac0c489de2b6a39b97e2851970"
 ".cargo/config.toml" = "0196e1ab6751dc96869a6608c0a05f7d8e87e9c19d69d36dd49208e622f93370"
 "Cargo.lock" = "f2e95f353ae168e45e37ed1ceeda4279c8e7fe44e5679e2b6bea79382e5b75dc"
-"THIRD_PARTY_NOTICES" = "30f281fbbfc3051940072df3a0a7f5a6e99f1032225987cad187947e9d1bc6ef"
+"LICENSE" = "228e045e88bb22616c10f324268c8600aacc4b4497cb1983a61a4888b7bf0de9"
+"THIRD_PARTY_NOTICES" = "f6e0ae6d167708cf25b4794cb6fbd71061dfcb6c4edae6ae5890a2c8f552b901"
 "ci/analysis.toml" = "8807640afd2ef5e9b9ed7d5b33d6394ccbb337adeea604291a3ed0252c9cc666"
 "ci/architecture.toml" = "8d299a1a8ebea8811419070162dca1267832e6eeb999c3b162a7d69fd5c4f04a"
-"ci/cargo-notices.toml" = "591cee2743200688cc4ce5ca9afb26621b41dcd5b22839a20e340d77bcfafdba"
+"ci/cargo-notices.toml" = "f573fde6597e32021fabd88b66125619da42d30dcbb99c447388b7830a7a3030"
 "ci/red.toml" = "72fc942141452127cef2bd725db03bca65f48753534528ed90dd4000d32ef634"
-"ci/third-party.toml" = "072b9740f00939d43195f7a2dc2bd158597b1970aa151413155129a4cd2ad7e8"
+"ci/third-party.toml" = "f50afa11468434f840ed748cacc9dd808811491bff882d04787e9aae4bb30f2b"
 "ci/toolchains.toml" = "f34783756fcf778463fdca9e92e3f71ae8955a441ac589fb7ed587d8d8ac2306"
+"crates/rax-core/src/domain/instruction/qemu.rs" = "27f9ed07eb644cd809d6d5948b960252095010fa53453e22a2f02d7512c40ed0"
 "crates/rax-core/src/domain/instruction/unicorn.rs" = "a6cc5ed5a6db8070ffa6d7aa066e7b999e87eb312292bcb2b7616de931f82f26"
 "docs/cpu-smoke-cases.csv" = "44d237cf06a83882dbbb644351e26f6b34ebefa8c0402f39bd5406b4fd6c1bbb"
 "docs/engine-port-matrix.csv" = "62a776ca0b7d06d602641319ee4b9beeecf65d8f0635f474e0f3652599e4acb1"
 "extension/gradle/wrapper/gradle-wrapper.jar" = "238e777fcddd7e34f9708186085def2abd6e08e658505b38718d79d74c21abd5"
 "extension/gradle/wrapper/gradle-wrapper.properties" = "e81b90975868be2513ca00d6a5a01303a406a5cb01a306210b887e983e4b17ae"
 "extension/gradlew" = "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59"
+"licenses/README.ko.md" = "9ac51a0ada4fc4b4e03d9c94381f844fc7636ef167e8dea04b4763ebfce793bc"
+"licenses/artwork/EB-GARAMOND-OFL.txt" = "a038814b30984d3a7180b62b3200e60e42bea31eb1baddfd32ade22cabbad473"
+"licenses/artwork/GHIDRA-LICENSE" = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+"licenses/artwork/NOTICE.md" = "daa73c654a2f59d72b70240e53d933202f7742ac0316aae4ffb299e7c5052451"
+"licenses/cargo/accesskit-LICENSE-APACHE.txt" = "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+"licenses/cargo/accesskit-LICENSE-MIT.txt" = "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+"licenses/cargo/accesskit-LICENSE.chromium.txt" = "845022e0c1db1abb41a6ba4cd3c4b674ec290f3359d9d3c78ae558d4c0ed9308"
+"licenses/cargo/harfrust-LICENSE.txt" = "3a7c3f0b887abb7c638faf022d29257418458614c6724b120ceeffb279f9c7d2"
+"licenses/cargo/lyon-LICENSE-APACHE.txt" = "216486f29671a4262efe32af6d84a75bef398127f8c5f369b5c8305983887a06"
+"licenses/cargo/lyon-LICENSE-MIT.txt" = "80f275e90d799911ed3830a7f242a2ef5a4ade2092fe0aa07bfb2d2cf2f2b95e"
+"licenses/cargo/pathfinder-LICENSE-APACHE.txt" = "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+"licenses/cargo/pathfinder-LICENSE-MIT.txt" = "0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720"
+"licenses/cargo/pathfinder_geometry-debian-copyright.txt" = "35aadf3ea3108cddd08dab781a88d7e836f2eda1287debf86813244f14b59544"
+"licenses/cargo/profiling-LICENSE-APACHE.txt" = "10d30a673cd5e9349bdc02aeb48f14b3386d27d0da32df8f0a555d4aa16aa551"
+"licenses/cargo/profiling-LICENSE-MIT.txt" = "c8167fdeeed46d3f244d3f85c5bf998ce889343691c32be2c61a8bc4b5c08333"
+"licenses/cargo/rspirv-LICENSE.txt" = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+"licenses/cargo/rust_debug-LICENSE.txt" = "7e98bed7f100747aaae7d82ab94fbe6b76fd6b84b09a3aaa413bff8196d0fbb1"
+"licenses/cargo/seahash-debian-copyright.txt" = "268296361f3ec03e3dfb8a893c35318226119c818f5e8b7866d209e24beda60f"
+"licenses/cargo/taffy-LICENSE.txt" = "f97daf1a0124413dccf399a4e6626b4b74acd05282f80b6d64ac82225650b77a"
+"licenses/cargo/xim-rs-LICENSE.txt" = "efa1224931b98468f5005f77285457f8d2eab0a77a15941aa10abbab1ae9a74e"
+"licenses/freetype/FTL.TXT" = "08c135755dd589039470f1fdbb400daaabaaa50d0b366d19cebff4d22986baa1"
+"licenses/gradle/LICENSE" = "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+"licenses/gradle/NOTICE" = "c2de5fd9adc7ccc4e1382a0e1f38ec6e14f8ca6e28d3c20289fe80353b019aa1"
+"licenses/gradle/NOTICE.md" = "0a38f4b925194f27d0a096267e12d0064b61c1b27dbb050b750b830a7014fcaa"
+"licenses/mpl/option-ext-0.2.0.LICENSE" = "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04"
+"licenses/qemu/LICENSE" = "1111d728a0371e0e686f056ea6b586b70f1749d91677905b8b15e797dd8dcb72"
+"licenses/qemu/NOTICE.md" = "e2f4f05b58ae2dee7718f319196d59de75fd771985d60d23de963123bf8b627d"
+"licenses/reports/EPL-2.0.txt" = "61616a4066701bc7888ad910de1633dbc55eb4d4d30d930feef55afb9492e33c"
+"licenses/reports/LLVM-LICENSE.txt" = "3340babe8ac7bc6ae294d93aa01c310a250d43d5b760e5c12954882d4e5c83c7"
+"licenses/reports/NOTICE.md" = "187812659c60f86d6bf60e9edd06a4e5f447112d33f7bdeb131d07f4169156f9"
+"licenses/rust/COPYRIGHT" = "172020dbfd5b53a226dfde77616190a48dcff519b0bc0e6deb91a8450782c4af"
+"licenses/rust/LICENSE-APACHE" = "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+"licenses/rust/LICENSE-MIT" = "b71bd43a069ca0641a9ecfe585ca7b3c53b5cc1608f8b68321168698e28b5ea1"
+"licenses/uchu/NOTICE.md" = "1081e64e438993c545488c6d745a2ea3589d73c8f182ca9a7e97b21acabaf47c"
+"licenses/uchu/UNLICENSE" = "c0e3e4ba53ae1aa61ea1f10908638c5808930260d86ef4a39b36a6eb37b4eabf"
 "licenses/unicorn/COPYING.LESSER" = "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
 "licenses/unicorn/COPYING.LIB-2.0" = "cc535c21133c895b56b374c8a1dc1eb948d99003ed2b47372069456b62f42b24"
+"licenses/unicorn/HEADER" = "58d42a8c7c1d8c8637069583f0dd9698247eb44257e1337cd0390064db3e32ef"
+"licenses/unicorn/NOTICE.md" = "5d4f4a68f48b6b521dafcbf914d830581ac557ba97206097f3e50446be099d2b"
+"licenses/unicorn/RELINK.md" = "6aed2121661bdb8dcbb551e5d05b190904cdceecf47c149a10f1b23bf08a8207"
 "rust-toolchain.toml" = "a28f5dcc5cbeb3fe45425efaf10a4bb1a46cd22b50af04328f394b39a3fd1636"
 "tests/fixtures/analysis-cases.tsv" = "0eae1d3c3fdfe28883d0b9d66fc5f10147d7328883501a7031351d115d385863"
 "tests/fixtures/branch-proofs.tsv" = "00ebe282e0ad99d263cbf4c84b94dc8193c8cdf17ac8740656f09f27f067d8d3"
@@ -727,6 +790,7 @@ test_sources = [
     "extension/src/test/java/ghidrarax/infrastructure/ipc/TransportTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/ipc/WorkerFailureTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/records/LocalRecordsTest.java",
+    "extension/src/test/java/ghidrarax/presentation/about/AboutPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/analysis/FunctionPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/analysis/PathPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/cpu/CpuPanelTest.java",
@@ -866,6 +930,10 @@ test_sources = [
     "noMissingInstructionOrProofSurvivesDecode",
     "migrateTheDraftWithoutModifyingItsSource",
 ]
+"ghidrarax.presentation.about.AboutPanelTest" = [
+    "bottomDockShowsBothNoticesAndAnUncroppedEmblem",
+    "bothWorkerPortsAreIdentifiedSeparatelyFromBuildDiagnostics",
+]
 "ghidrarax.presentation.analysis.FunctionPanelTest" = [
     "identifiesRepeatedEdgesInBothThemes",
 ]
@@ -934,6 +1002,7 @@ entrypoints = [
     "EntryPoints.test_tag_fails_before_packaging",
     "EntryPoints.test_rejection_replaces_previous_pass",
     "EntryPoints.test_required_check_uses_the_reusable_job_context",
+    "EntryPoints.test_isolated_debian_checker_imports_without_packaging_tools",
 ]
 licenses = [
     "LicenseTests.test_pending_is_not_shippable",
@@ -943,6 +1012,14 @@ licenses = [
     "LicenseTests.test_static_port_requires_corresponding_sources_and_both_notices",
     "LicenseTests.test_extension_includes_port_and_dependency_notices",
     "LicenseTests.test_notice_sources_bind_the_archive_and_repository_version",
+    "LicenseTests.test_port_notices_live_in_both_source_and_license_directories",
+    "LicenseTests.test_all_packaged_notices_have_unambiguous_paths",
+    "LicenseTests.test_standard_library_notice_tracks_the_actual_compiler",
+    "LicenseTests.test_coverage_resources_have_separate_license_texts",
+    "LicenseTests.test_archives_require_each_matching_source_and_standalone_notice",
+    "LicenseTests.test_original_credit_cannot_be_removed_from_either_copy",
+    "LicenseTests.test_port_metadata_cannot_hide_a_standalone_notice",
+    "LicenseTests.test_build_wrapper_and_its_redistribution_terms_are_identified",
 ]
 lint = [
     "LintTests.test_required_inventory",

@@ -56,5 +56,16 @@ The checks use synthetic inputs and temporary Ghidra profiles. Inspect
 `.ci-results/quality-gate.json` for module coverage, build IDs and hashes.
 The verification ZIP in `extension/dist/` pairs with the worker source ZIP in
 `.ci-results/sources/`. The [link review](ci/third-party.toml) covers local
-testing only. See the [worker notice](licenses/unicorn/NOTICE.md),
+testing only. See the [license guide](licenses/README.ko.md),
 [relink instructions](licenses/unicorn/RELINK.md) and [changelog](CHANGELOG.md).
+
+## Licenses
+
+The original project code uses the [MIT license](LICENSE). The
+[QEMU mask operations](licenses/qemu/NOTICE.md) retain their file-specific
+[MIT terms](licenses/qemu/LICENSE). The [Unicorn flag helpers](licenses/unicorn/NOTICE.md)
+are licensed under [LGPL-2.1-or-later](licenses/unicorn/COPYING.LESSER).
+Only the worker links those helpers. Both ported files retain their
+original notices. Each verification archive contains the corresponding
+texts, source copies and [third-party notices](THIRD_PARTY_NOTICES).
+GhidraRAX is an independent project.

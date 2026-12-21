@@ -1,28 +1,56 @@
-GhidraRAX development build for local verification
+GhidraRAX development build
 
-The original project code uses the MIT license in licenses/LICENSE.
-The following adaptations retain their own notices and terms.
-
-Unicorn 2.1.4
-Copyright (c) 2008 Fabrice Bellard
-The x86 compute_all_add and compute_all_sub adaptations use
-LGPL-2.1-or-later and are linked statically into rax-worker only.
-See licenses/unicorn/NOTICE.md, COPYING.LESSER, COPYING.LIB-2.0,
-unicorn.rs and RELINK.md in that directory. The matching worker source
-archive includes the locked dependencies, build inputs and instructions
-for modifying and relinking the worker. The approval covers local testing.
+The project code is licensed under the MIT terms in LICENSE. The two ZIP
+archives include licenses/LICENSE and the port manifest licenses/third-party.toml.
+The terms and notices for third-party work are preserved separately.
 
 QEMU 11.1.4
 Copyright (c) 2010 Samsung Electronics.
-See licenses/qemu.rs for the MIT text, attribution, original commit and
-modifications to the data masks and operand-identity rules.
+Contributed by Kirill Batuzov.
+The MIT terms for the selected tcg/optimize.c operations are retained in
+the Rust source header and licenses/qemu/LICENSE. The original revision,
+ported functions and changes are listed in licenses/qemu/NOTICE.md.
+Both archives include the adapted source at licenses/qemu/qemu.rs.
 
-Rust dependencies
-licenses/cargo.txt lists the normal and build dependencies of rax-worker
-and rax-ui, their Cargo declarations and the associated notices. The
-inventory covers build inputs, including tools that do not enter the
-executable. Missing upstream texts are identified for further review.
+Unicorn 2.1.4
+Copyright (c) 2008 Fabrice Bellard
+The compute_all_add and compute_all_sub adaptations and their use in the
+statically linked rax-worker are covered by LGPL-2.1-or-later. See
+licenses/unicorn/HEADER, licenses/unicorn/NOTICE.md,
+licenses/unicorn/COPYING.LIB-2.0 and licenses/unicorn/COPYING.LESSER.
+Modification for private use and reverse engineering for debugging such
+modifications are permitted. Both archives contain the modified source
+at licenses/unicorn/unicorn.rs. The matching worker source archive
+contains the sources and locked build inputs for relinking. Identify
+the pair by build ID. See licenses/unicorn/RELINK.md.
 
-Ghidra 12.2 is a separately installed application. The separate QEMU,
-Unicorn and Capstone reference implementations are used only by tests.
-This local verification package has no approval for publication.
+Rust and dependencies
+Copyright (c) The Rust Project Contributors.
+See licenses/rust/COPYRIGHT, licenses/rust/LICENSE-APACHE,
+licenses/rust/LICENSE-MIT and the toolchain-specific standard library
+report licenses/rust/COPYRIGHT-library.html.
+The generated licenses/cargo.txt lists the Linux dependency graph,
+including build-only packages and notices from package archives.
+An entry in this inventory does not establish that all files in the
+package were linked. This index covers both executables in the pair.
+
+The Inspector dependency option-ext 0.2.0 is available under MPL-2.0.
+Its unmodified source is in licenses/mpl/option-ext-0.2.0.crate
+(a gzip-compressed tar archive). See licenses/mpl/option-ext-0.2.0.LICENSE.
+The source can also be obtained at
+https://static.crates.io/crates/option-ext/option-ext-0.2.0.crate
+
+FreeType support is based in part on the work of the FreeType Team.
+For builds using the bundled engine see licenses/freetype/FTL.TXT,
+https://freetype.org/ and the supplemental notices in licenses/cargo.txt.
+
+Artwork and palette
+See licenses/artwork/NOTICE.md, licenses/artwork/GHIDRA-LICENSE and
+licenses/artwork/EB-GARAMOND-OFL.txt for the artwork references.
+Selected uchū Pastel colors are credited in licenses/uchu/NOTICE.md.
+See licenses/uchu/UNLICENSE.
+
+Ghidra 12.2 is a separate host. The reference executables and libraries
+of QEMU, Unicorn and Capstone are used only in tests. The build-tool
+notices for the Gradle Wrapper are maintained in the source repository.
+Local verification does not grant approval for public releases.
