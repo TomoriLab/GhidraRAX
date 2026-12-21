@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import cargo_red, checks, distribution, measurement, policy, product
+from . import acceptance, cargo_red, checks, distribution, measurement, policy, product
 from .common import REPORTS, ROOT, CheckError, host, require, run, sha256, toml, write_json
 
 JOBS = (
@@ -23,6 +23,7 @@ JOBS = (
     "coverage",
     "red-proof",
     "package-smoke",
+    "desktop-acceptance",
     "quality-gate",
 )
 
@@ -48,7 +49,10 @@ def execute(args):
                 "release rehearsal requires protected main",
             )
     require(
-        set(JOBS) == policy.stage_jobs(policy.SUPPORTED, {"rust", "java"}, changes=True),
+        set(JOBS)
+        == policy.stage_jobs(
+            policy.SUPPORTED, {"rust", "java"}, changes=True, event="workflow_dispatch"
+        ),
         "inconsistent job list",
     )
     needs = {}
@@ -62,6 +66,13 @@ def execute(args):
         target.unlink(missing_ok=True)
         if ("preflight" in failures and name != "quality-gate") or (
             name == "package-smoke" and failures
+        ):
+            needs[name] = {"result": "skipped", "outputs": {}}
+            continue
+        if (
+            name == "desktop-acceptance"
+            and event not in ("tag", "workflow_dispatch")
+            and args.job == "all"
         ):
             needs[name] = {"result": "skipped", "outputs": {}}
             continue
@@ -133,6 +144,18 @@ def execute(args):
                 elif name == "package-smoke":
                     counts, report["archive"] = distribution.execute(revision)
                     report["product_zip"] = True
+                elif name == "desktop-acceptance":
+                    require(
+                        args.github and event in ("tag", "workflow_dispatch"),
+                        "protected workflow required",
+                    )
+                    receipt = json.loads(os.environ["PACKAGE_RECEIPT"])
+                    distribution.check_artifact(
+                        receipt["archive"], revision, toml(ROOT / "ci/stage.toml")
+                    )
+                    record = acceptance.fetch(receipt, os.environ["ZIP_ID"])
+                    report["review"] = record
+                    counts = {"environments": len(record["environments"])}
                 elif name == "red-proof":
                     require(event == "pull_request", "red-proof requires a pull request")
                     proof = cargo_red.verify(ROOT, args.base, head, revision, REPORTS)
@@ -143,7 +166,10 @@ def execute(args):
                 if name == "check-version":
                     count = sum(counts.values())
                 else:
-                    expected = policy.expected_counts(toml(ROOT / "ci/stage.toml"))[name]
+                    expected = policy.expected_counts(
+                        toml(ROOT / "ci/stage.toml"),
+                        base=args.base if name == "red-proof" else None,
+                    )[name]
                     count = policy.check_counts(name, counts, expected)
             if "product" not in report:
                 report["product"] = product.identity(toml(ROOT / "ci/stage.toml"))

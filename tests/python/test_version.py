@@ -10,6 +10,35 @@ from tests.python.projects import workspace
 
 
 class VersionTests(unittest.TestCase):
+    def test_source_bundle_keeps_its_identity_under_the_workspace(self):
+        import os
+        import shutil
+
+        from scripts.python.common import ROOT, toml
+
+        config = ROOT / ".cargo/config.toml"
+        for key, value in toml(config)["env"].items():
+            with self.subTest(setting=key):
+                self.assertIsInstance(value, dict, "source ZIP requires mergeable Cargo settings")
+                self.assertIs(value.get("force"), False)
+        with TemporaryDirectory() as directory:
+            outer = Path(directory)
+            (outer / ".cargo").mkdir()
+            shutil.copyfile(config, outer / ".cargo/config.toml")
+            inner = outer / "GhidraRAX-worker"
+            (inner / ".cargo").mkdir(parents=True)
+            (inner / "src").mkdir()
+            (inner / "Cargo.toml").write_text(
+                '[package]\nname="source-check"\nversion="0.0.0"\nedition="2024"\n'
+            )
+            (inner / ".cargo/config.toml").write_text(
+                '[env]\nRAX_BUILD_ID = { value = "verified-build", force = true }\n'
+            )
+            (inner / "src/main.rs").write_text('fn main() {print!("{}", env!("RAX_BUILD_ID"));}\n')
+            env = dict(os.environ, RAX_BUILD_ID="ambient", CARGO_TARGET_DIR=str(outer / "target"))
+            built = run(["cargo", "run", "--quiet", "--offline"], inner, env=env)
+            self.assertEqual(built, "verified-build", "source ZIP metadata lost")
+
     def test_monotone_release(self):
         for tag, previous in [
             ("v0.1.0", []),

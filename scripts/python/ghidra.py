@@ -1,6 +1,7 @@
 """Build, archive and load the extension in an isolated Ghidra process."""
 
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -35,16 +36,10 @@ def gradle(*tasks, env=None, log="gradle"):
 
 def classpath(host):
     if host == "official":
-        jars = sorted((OFFICIAL / "Ghidra").glob("*/*/lib/*.jar"))
-        require(jars, "Ghidra official JARs absent")
-        return JDK, OFFICIAL, os.pathsep.join(map(str, jars))
+        return JDK, OFFICIAL
     require(host == "debian", "unexpected Ghidra profile")
     home = Path("/usr/share/ghidra")
-    return (
-        Path("/usr/lib/jvm/java-29-openjdk-amd64/bin"),
-        home,
-        (home / "classpath").read_text().strip(),
-    )
+    return Path("/usr/lib/jvm/java-29-openjdk-amd64/bin"), home
 
 
 def validate_host(host, root):
@@ -73,7 +68,7 @@ def validate_host(host, root):
 
 
 def installed(zip_path, host, backend, *, agent=None, extra=None):
-    jdk, install, jars = classpath(host)
+    jdk, install = classpath(host)
     validate_host(host, install)
     report = REPORTS / f"host-{host}-{backend}.log"
     with screen(backend) as env, tempfile.TemporaryDirectory(prefix="ghidrarax-profile-") as d:
@@ -84,10 +79,16 @@ def installed(zip_path, host, backend, *, agent=None, extra=None):
             XDG_DATA_HOME=d + "/share",
         )
         env.update(extra or {})
-        cp = str(EXTENSION / "build/classes/java/test") + os.pathsep + jars
+        tests = EXTENSION / "build/classes/java/test"
+        loader = Path(d) / "loader"
+        loader.mkdir()
+        shutil.copy2(tests / "HostSmokeLauncher.class", loader)
+        utility = install / "Ghidra/Framework/Utility/lib/Utility.jar"
+        cp = os.pathsep.join(map(str, (loader, utility)))
         command = [
             jdk / "java",
             "-Xmx1g",
+            "-Djava.system.class.loader=ghidra.GhidraClassLoader",
             f"-Duser.home={d}",
             f"-Djava.io.tmpdir={d}",
             f"-Drax.root={ROOT}",
@@ -96,7 +97,7 @@ def installed(zip_path, host, backend, *, agent=None, extra=None):
         ]
         if agent:
             command.append(agent)
-        command.extend(["-cp", cp, "HostSmoke", install, zip_path, backend])
+        command.extend(["-cp", cp, "HostSmokeLauncher", install, zip_path, backend, tests])
         with report.open("w") as stream:
             proc = subprocess.Popen(
                 command, env=env, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT
@@ -110,6 +111,7 @@ def installed(zip_path, host, backend, *, agent=None, extra=None):
                             f"{host} {backend}: launch timed out\n{report.read_text()[-1200:]}"
                         )
                     signals = [
+                        f"RAX_FIRST {backend}",
                         f"RAX_PROCESS {backend}",
                         f"RAX_FRAME {backend}",
                         f"RAX_STALE {backend}",
@@ -124,8 +126,9 @@ def installed(zip_path, host, backend, *, agent=None, extra=None):
                             name,
                         ]
                         window = run(finder, env=env).splitlines()[0]
+                        keys = ["key", "Home", "sleep", "0.4"] if sent == 0 else []
                         run(
-                            ["xdotool", "windowfocus", "--sync", window, "key", "Return"],
+                            ["xdotool", "windowfocus", "--sync", window, *keys, "key", "Return"],
                             env=env,
                             timeout=5,
                         )
@@ -137,10 +140,13 @@ def installed(zip_path, host, backend, *, agent=None, extra=None):
                     proc.wait()
         body = report.read_text()
         require(
-            proc.returncode == 0 and sent == 3 and f"RAX_HOST_OK 12.2 {backend}" in body,
+            proc.returncode == 0
+            and sent == 4
+            and "RAX_CODEBROWSER_OK 00402005" in body
+            and f"RAX_HOST_OK 12.2 {backend}" in body,
             f"{host} {backend}: Ghidra host check failed\n{body[-2000:]}",
         )
-        print(host, backend, "Ghidra 12.2, ZIP loaded, Listing navigation verified")
+        print(host, backend, "Ghidra 12.2, installed plugin and CodeBrowser navigation verified")
         return 1
 
 
@@ -209,6 +215,8 @@ def test():
 
 def package_files():
     return {
+        "GhidraRAX/THIRD_PARTY_NOTICES": ROOT / "THIRD_PARTY_NOTICES",
+        "GhidraRAX/licenses/cargo.txt": REPORTS / "cargo.txt",
         **{
             "GhidraRAX/licenses/unicorn/" + n: ROOT / "licenses/unicorn" / n
             for n in ("NOTICE.md", "COPYING.LESSER", "COPYING.LIB-2.0", "RELINK.md")

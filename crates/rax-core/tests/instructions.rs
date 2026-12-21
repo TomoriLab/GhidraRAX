@@ -228,8 +228,15 @@ fn bank() -> Vec<Cell> {
     .chain([
         known("SP", 0x70000000),
         known("RSP", 0x70000000),
-        known("ram@0000000070000000", 0x1122),
-        known("ram@0000000070000004", 0x3344),
+        // These adjacent stack fixtures represent two disjoint 32-bit words.
+        Cell {
+            value: MaskedValue::constant(32, 0x1122).unwrap(),
+            ..known("ram@0000000070000000", 0)
+        },
+        Cell {
+            value: MaskedValue::constant(32, 0x3344).unwrap(),
+            ..known("ram@0000000070000004", 0)
+        },
     ])
     .collect()
 }
@@ -409,4 +416,74 @@ fn arm_flags_match_signed_bounds_and_unsigned_carry() {
             }
         }
     }
+}
+
+#[test]
+fn memory_reads_consume_only_the_addressed_byte_lanes() {
+    let load = |cells: Vec<Cell>| calculate(X86, &instruction(&[0x8b, 0x4c, 0x24, 4], cells), 1);
+    let sp = known("RSP", 0x70000000);
+    let mut wide = known("ram@0000000070000000", 0x8877665544332211);
+    let high = load(vec![sp.clone(), wide.clone()]);
+    assert!(high.is_ok(), "interior memory word");
+    assert_eq!(high.unwrap().change.writes[0].value.bits(), 0x88776655);
+    wide.value =
+        MaskedValue::from_masks(64, 0x8877665500000000, 0xffffffff00000000, 0, 0xffffffff).unwrap();
+    assert_eq!(
+        load(vec![sp.clone(), wide.clone()]).unwrap().change.writes[0]
+            .value
+            .bits(),
+        0x88776655
+    );
+    assert_eq!(
+        calculate(
+            X86,
+            &instruction(&[0x48, 0x8b, 4, 0x24], vec![sp.clone(), wide.clone()]),
+            1
+        ),
+        Err(Stop::UndefinedDependency)
+    );
+    let overlap = known("ram@0000000070000004", 0x88776655);
+    assert!(load(vec![sp.clone(), wide.clone(), overlap]).is_ok());
+    let corrupt = known("ram@invalid", 0);
+    assert_eq!(load(vec![sp.clone(), corrupt]), Err(Stop::SemanticMismatch));
+    let nonbyte = Cell {
+        value: MaskedValue::constant(1, 0).unwrap(),
+        ..known("ram@0000000070000004", 0)
+    };
+    assert_eq!(load(vec![sp.clone(), nonbyte]), Err(Stop::SemanticMismatch));
+    let conflict = known("ram@0000000070000004", 9);
+    assert_eq!(
+        load(vec![sp.clone(), wide, conflict]),
+        Err(Stop::SemanticMismatch)
+    );
+    let split = |base: &str, bits: u64| Cell {
+        name: base.into(),
+        value: MaskedValue::constant(16, bits).unwrap(),
+        version: 1,
+    };
+    let low = split("ram@0000000070000004", 0x2211);
+    let high = split("ram@0000000070000006", 0x4433);
+    assert_eq!(
+        load(vec![sp.clone(), low.clone(), high])
+            .unwrap()
+            .change
+            .writes[0]
+            .value
+            .bits(),
+        0x44332211
+    );
+    assert_eq!(load(vec![sp, low]), Err(Stop::MissingInput));
+}
+
+#[test]
+fn a_malformed_seed_cannot_alias_the_bottom_of_memory() {
+    let input = instruction(
+        &[0x48, 0x8b, 4, 0x24],
+        vec![known("RSP", 0), known("ram@ffffffffffffffff", 9)],
+    );
+    assert_eq!(
+        calculate(X86, &input, 1),
+        Err(Stop::Fault),
+        "wrapped memory seed"
+    );
 }

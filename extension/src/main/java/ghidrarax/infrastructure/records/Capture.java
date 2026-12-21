@@ -48,7 +48,7 @@ public record Capture(Build build) {
             space.getAddress(trace.steps().getFirst().input().pc()),TaskMonitor.DUMMY);
         var record=new Recording(UUID.randomUUID().toString(),label,System.currentTimeMillis(),
             build,identify(program,target.program()),target,initial,linux,trace,evidence,contexts(program,trace),
-            linux==null?worker.memory():worker.processStatus().text(),function);
+            linux==null?worker.memory():worker.processEvidence(trace),function);
         requireRevision(program,target);
         record.validate();
         return record;

@@ -161,6 +161,8 @@ pub fn view(target: &Target, run: &GuestRun, pinned: Option<StepId>) -> Packet {
     };
     Packet::Snapshot {
         view: View {
+            title: String::new(),
+            navigation: String::new(),
             process: Some(Box::new(process)),
             target: target.clone(),
             pc: Hex(pc),
@@ -184,6 +186,23 @@ pub fn control(
     inspector: bool,
 ) -> Outcome<Packet> {
     match message {
+        Packet::ReadConsole { slice } => {
+            let boundary = StepId {
+                session: run.session,
+                run: run.run,
+                sequence: run.process.steps.len() as u64,
+            };
+            if slice.id != boundary {
+                return Err(Rejection::Stale);
+            }
+            let data = match slice.stream {
+                rax_protocol::ConsoleStream::Stdout => &run.process.stdout,
+                rax_protocol::ConsoleStream::Stderr => &run.process.stderr,
+            };
+            let remaining = data.get(slice.offset..).ok_or(Rejection::Gap)?;
+            let bytes = tail(&remaining[..remaining.len().min(65536)]);
+            return Ok(Packet::ConsoleChunk { slice, bytes });
+        }
         Packet::Advance { key, limit } => {
             run.advance(super::super::session::bridge::key(key), limit)?
         }

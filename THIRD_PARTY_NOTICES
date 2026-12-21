@@ -1,0 +1,28 @@
+GhidraRAX development build for local verification
+
+The original project code uses the MIT license in licenses/LICENSE.
+The following adaptations retain their own notices and terms.
+
+Unicorn 2.1.4
+Copyright (c) 2008 Fabrice Bellard
+The x86 compute_all_add and compute_all_sub adaptations use
+LGPL-2.1-or-later and are linked statically into rax-worker only.
+See licenses/unicorn/NOTICE.md, COPYING.LESSER, COPYING.LIB-2.0,
+unicorn.rs and RELINK.md in that directory. The matching worker source
+archive includes the locked dependencies, build inputs and instructions
+for modifying and relinking the worker. The approval covers local testing.
+
+QEMU 11.1.4
+Copyright (c) 2010 Samsung Electronics.
+See licenses/qemu.rs for the MIT text, attribution, original commit and
+modifications to the data masks and operand-identity rules.
+
+Rust dependencies
+licenses/cargo.txt lists the normal and build dependencies of rax-worker
+and rax-ui, their Cargo declarations and the associated notices. The
+inventory covers build inputs, including tools that do not enter the
+executable. Missing upstream texts are identified for further review.
+
+Ghidra 12.2 is a separately installed application. The separate QEMU,
+Unicorn and Capstone reference implementations are used only by tests.
+This local verification package has no approval for publication.

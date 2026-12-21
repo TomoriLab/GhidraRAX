@@ -38,8 +38,16 @@ VERIFICATION_SUITES = (
 BROWSERS = ("chromium", "firefox", "webkit")
 
 
-def expected_counts(config):
+def expected_counts(config, *, base=None):
     """Recompute required denominators without reading any job's reported totals."""
+    red = toml(ROOT / "ci/red.toml")
+    required_assertions = len(red["assertions"])
+    if base and red.get("mode") == "series":
+        from .series import pending
+
+        required_assertions = sum(
+            len(suites) for _, suites in pending(config, red, Repository(ROOT).tree(base))
+        )
     suites = config["suites"]
     require(
         set(suites) == {*VERIFICATION_SUITES, "licenses", "architecture", "semantics"},
@@ -115,7 +123,8 @@ def expected_counts(config):
                 for backend in distribution.BACKENDS
             },
         },
-        "red-proof": {"assertions": len(toml(ROOT / "ci/red.toml")["assertions"])},
+        "desktop-acceptance": {"environments": 4},
+        "red-proof": {"assertions": required_assertions},
     }
 
 
@@ -320,6 +329,11 @@ def preflight(
                     == json.dumps(contract, sort_keys=True),
                     f"{port}: protected contract changed",
                 )
+    specification = toml(root / "ci/red.toml")
+    if specification.get("mode") == "series":
+        from .series import groups
+
+        groups(config, specification)
     product.inventory(config, paths)
     jobs = active_jobs(event, base, head, root)
     excluded = {}
@@ -360,15 +374,17 @@ def check_receipts(needs, revision, event, base="", head=""):
     config = toml(ROOT / "ci/stage.toml")
     stage = read_manifest(config)
     require(stage.name == SUPPORTED, "wrong gate stage")
-    planned = expected_counts(config)
     identity = product.identity(config)
     jobs = active_jobs(event, base, head)
+    planned = expected_counts(config, base=base if "red-proof" in jobs else None)
     expected = jobs - {"quality-gate"}
     require(
         isinstance(needs, dict) and all(isinstance(v, dict) for v in needs.values()),
         "malformed job results",
     )
     statuses = {k: v.get("result") for k, v in needs.items()}
+    if "desktop-acceptance" not in jobs and "desktop-acceptance" in statuses:
+        require(statuses.pop("desktop-acceptance") == "skipped", "unexpected desktop approval")
     if "red-proof" not in jobs and "red-proof" in statuses:
         require(statuses.pop("red-proof") == "skipped", "unexpected red-proof result")
     validate_gate(expected, statuses)
@@ -404,6 +420,12 @@ def check_receipts(needs, revision, event, base="", head=""):
             product.check_modules(item.get("measurement"), revision)
         if name == "package-smoke":
             distribution.check_artifact(item.get("archive"), revision, config)
+        if name == "desktop-acceptance":
+            from .acceptance import fetch
+
+            package = needs["package-smoke"]["outputs"]
+            verified = fetch(json.loads(package["receipt"]), package["artifact_id"])
+            require(verified == item.get("review"), "desktop evidence changed after approval")
         if name == "red-proof":
             from .cargo_red import check_proof
 

@@ -19,13 +19,11 @@ import java.awt.Component;
 import java.awt.Container;
 import java.io.File;
 import java.lang.reflect.Proxy;
-import java.net.URL;
-import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.FutureTask;
-import java.util.function.Supplier;
+import java.util.concurrent.Callable;
 import javax.swing.AbstractButton;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
@@ -34,6 +32,8 @@ import javax.swing.SwingUtilities;
 public final class HostSmoke {
     private static final class Tool extends PluginTool {
         private volatile Address address;
+        private final ghidra.app.plugin.core.marker.MarkerManager markers=
+            new ghidra.app.plugin.core.marker.MarkerManager("Marker fixture",this);
         private ghidra.program.model.listing.Program[] documents={};
 
         Tool() {
@@ -50,6 +50,9 @@ public final class HostSmoke {
                         throw new AssertionError(method);
                     }));
             }
+            if (type==ghidra.app.services.MarkerService.class) {
+                return type.cast(markers);
+            }
             if (type == GoToService.class) {
                 return type.cast(Proxy.newProxyInstance(type.getClassLoader(),new Class<?>[]{type},
                     (proxy,method,args) -> {
@@ -63,16 +66,16 @@ public final class HostSmoke {
             return super.getService(type);
         }
 
-        void cleanup() { dispose(); }
+        void cleanup() { markers.dispose(); dispose(); }
     }
 
-    private static <T> T edt(Supplier<T> code) throws Exception {
-        FutureTask<T> task = new FutureTask<>(code::get);
+    static <T> T edt(Callable<T> code) throws Exception {
+        FutureTask<T> task = new FutureTask<>(code);
         SwingUtilities.invokeAndWait(task);
         return task.get();
     }
 
-    private static Component find(Container parent, String name) {
+    static Component find(Container parent, String name) {
         for (Component child : parent.getComponents()) {
             if (name.equals(child.getName())) {
                 return child;
@@ -87,14 +90,14 @@ public final class HostSmoke {
         return null;
     }
 
-    private static void click(Container panel, String action) throws Exception {
+    static void click(Container panel, String action) throws Exception {
         edt(() -> {
             ((AbstractButton) find(panel,action)).doClick(0);
             return true;
         });
     }
 
-    private static void await(Container panel,String name,String expected) throws Exception {
+    static void await(Container panel,String name,String expected) throws Exception {
         long until = System.nanoTime() + 20_000_000_000L;
         String value;
         do {
@@ -332,6 +335,23 @@ public final class HostSmoke {
                     .contains("Stopped at")) {
                 throw new AssertionError("Missing syscall fault evidence");
             }
+            if (index==5) {
+                tool.address=null;
+                click(panel,"guestInspect");
+                await(panel,"processState","Inspector "+backend);
+                System.out.println("RAX_FIRST "+backend);
+                System.out.flush();
+                long until=System.nanoTime()+6_000_000_000L;
+                while (tool.address==null && System.nanoTime()<until) {
+                    Thread.sleep(20);
+                }
+                if (tool.address==null || tool.address.getOffset()!=0x400100) {
+                    var state=edt(()->((JLabel)find(panel,"processState")).getText());
+                    throw new AssertionError("Historical Linux step #1, expected 0x400100, observed "+
+                        tool.address+" / "+state);
+                }
+                tool.address=null;
+            }
             click(panel,"guestClose");
             await(panel,"processState","Closed");
         }
@@ -504,7 +524,14 @@ public final class HostSmoke {
         }
         var config=new GhidraApplicationConfiguration();
         config.setShowSplashScreen(false);
-        Application.initializeApplication(new GhidraApplicationLayout(host),config);
+        Application.initializeApplication(ghidra.GhidraLauncher.initializeGhidraEnvironment(),config);
+        var installed=ghidra.util.classfinder.ClassSearcher.getClasses(Plugin.class,
+            candidate->candidate.getName().equals("ghidrarax.bootstrap.GhidraRAXPlugin"));
+        if (installed.size()!=1 || !Files.isSameFile(module.resolve("lib/GhidraRAX.jar"),
+                Path.of(installed.getFirst().getProtectionDomain().getCodeSource().getLocation().toURI()))) {
+            throw new AssertionError("Ghidra ClassSearcher did not discover the installed plugin");
+        }
+        HostSmokeBrowser.check(installed.getFirst().getName());
         var language=DefaultLanguageService.getLanguageService().getLanguage(new LanguageID("AARCH64:LE:64:v8A"));
         var program=new ProgramDB("Fixture",language,language.getDefaultCompilerSpec(),HostSmoke.class);
         Address address=program.getAddressFactory().getDefaultAddressSpace().getAddress(0x401000);
@@ -543,7 +570,7 @@ public final class HostSmoke {
                     var bytes=java.nio.ByteBuffer.wrap(extra).order(java.nio.ByteOrder.LITTLE_ENDIAN);
                     bytes.putLong(96,extra.length);
                     bytes.putLong(104,extra.length);
-                    for (int n=0;n<300;n++) {
+                    for (int n=1;n<300;n++) {
                         bytes.putInt(256+n*4,0xd503201f);
                     }
                     System.arraycopy(binary,256+6*4,extra,256+300*4,12);
@@ -558,9 +585,8 @@ public final class HostSmoke {
             program.endTransaction(tx,true);
         }
         var tool=edt(Tool::new);
-        URL jar=module.resolve("lib/GhidraRAX.jar").toUri().toURL();
-        try (var loader=new URLClassLoader(new URL[]{jar},HostSmoke.class.getClassLoader())) {
-            var type=loader.loadClass("ghidrarax.bootstrap.GhidraRAXPlugin").asSubclass(Plugin.class);
+        try {
+            var type=installed.getFirst();
             Plugin plugin=edt(() -> {
                 try {
                     Plugin instance=type.getConstructor(PluginTool.class).newInstance(tool);
@@ -571,7 +597,9 @@ public final class HostSmoke {
                     throw new AssertionError(e);
                 }
             });
+            program.flushEvents();
             checkEdits(tool,program,address);
+            program.flushEvents();
             long revision=program.getModificationNumber();
             checkProcesses(tool,program,address,backend);
             checkPaths(tool,program,address.add(64));
@@ -600,6 +628,13 @@ public final class HostSmoke {
                     throw new AssertionError("End-of-space selection wrapped");
                 }
                 ((AbstractButton)find(component,"step")).doClick(0);
+                for (var bad:List.of(new ProgramSelection(address.add(1),address.add(3)),
+                        new ProgramSelection(address,address.add(5)))) {
+                    action.actionPerformed(new ListingActionContext(null,null,program,location,bad,null));
+                    if (!((JLabel)find(component,"status")).getText().contains("instruction boundary")) {
+                        throw new AssertionError("Accepted a partial instruction selection");
+                    }
+                }
                 action.actionPerformed(context);
                 return component;
             });
@@ -680,10 +715,42 @@ public final class HostSmoke {
                 return true;
             });
             click(panel,"listing");
+            long waitUntil=System.nanoTime()+3_000_000_000L;
+            while (tool.address==null && System.nanoTime()<waitUntil) {
+                Thread.sleep(15);
+            }
             if (!address.add(8).equals(edt(()->tool.address))) {
                 throw new AssertionError("Explicit Listing navigation failed " + tool.address);
             }
             tool.address=null;
+            edt(()->{
+                var pc=tool.markers.getMarkerSet("GhidraRAX PC",program);
+                var review=tool.markers.getMarkerSet("GhidraRAX review",program);
+                if (pc==null || review==null || !address.add(12).equals(pc.getMinAddress())
+                        || !address.add(8).equals(review.getMinAddress())) {
+                    throw new AssertionError("Independent guest PC and review markers");
+                }
+                return true;
+            });
+            // A restored-events notification without a byte change must not move a live selection.
+            program.setEventsEnabled(false);
+            program.setEventsEnabled(true);
+            program.flushEvents();
+            if (edt(()->find(panel,"copyDiagnostics"))==null) {
+                throw new AssertionError("Missing build diagnostics");
+            }
+            click(panel,"copy");
+            var clipboard=java.awt.Toolkit.getDefaultToolkit().getSystemClipboard();
+            String copied=(String)clipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor);
+            if (!copied.contains("mask") || !copied.contains("0000000000401008")) {
+                throw new AssertionError("Step copy lost evidence");
+            }
+            click(panel,"copyDiagnostics");
+            String diagnostics=(String)clipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor);
+            if (!diagnostics.contains("build_id") || !diagnostics.contains("schema_version")
+                    || diagnostics.contains("Fixture") || diagnostics.contains("401008")) {
+                throw new AssertionError("Diagnostics do not isolate build metadata");
+            }
             checkRecords(tool,program,address,panel);
             click(panel,"reviewStep");
             await(panel,"reviewStatus","OBSERVED");
@@ -713,6 +780,10 @@ public final class HostSmoke {
             } finally {
                 program.endTransaction(edit,true);
             }
+            program.flushEvents();
+            if (edt(()->tool.markers.getMarkerSet("GhidraRAX PC",program))!=null) {
+                throw new AssertionError("Stale PC marker survived an edit");
+            }
             click(panel,"replayRecord");
             await(panel,"recordStatus","Unverified");
             click(panel,"guestGoto");
@@ -736,6 +807,7 @@ public final class HostSmoke {
                     throw new AssertionError("Session limit was not enforced");
                 }
                 plugin.processEvent(new ProgramActivatedPluginEvent("fixture",null));
+                plugin.processEvent(new ProgramActivatedPluginEvent("fixture",program));
                 tool.removePlugins(List.of(plugin));
                 return true;
             });

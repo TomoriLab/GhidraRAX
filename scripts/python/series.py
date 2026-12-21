@@ -41,6 +41,67 @@ def cases(config, spec):
     return result
 
 
+def groups(config, spec):
+    """Bind a new marker to a disjoint set of named acceptance tests, even in an existing crate."""
+    selected = cases(config, spec)
+    stages = ["1a", "1b", *map(str, range(2, 9))]
+    expected = stages[: stages.index(config["ci_gate_stage"]) + 1]
+    found = []
+    markers = set()
+    assigned = set()
+    scheduled = []
+    for group in spec["steps"]:
+        stage = group["stage"]
+        if not found or found[-1] != stage:
+            found.append(stage)
+        modules = set(group["modules"])
+        suites = set(group["suites"])
+        marker = group["marker"]
+        required = {k: v for k, v in selected.items() if k.rsplit(".", 1)[0] in suites}
+        require(type(group.get("baseline", False)) is bool, "red-proof: invalid baseline flag")
+        require("extension" not in modules or len(modules) == 1, "red-proof: mixed language group")
+        allowed = {v[1] for v in required.values()}
+        allowed.update(
+            "extension/build.gradle" if m == "extension" else f"crates/{m}/Cargo.toml"
+            for m in modules
+        )
+        require(
+            marker in allowed
+            and marker not in markers
+            and len(suites) == len(group["suites"])
+            and len(modules) == len(group["modules"])
+            and {k.rsplit(".", 1)[0] for k in required} == suites
+            and {v[0] for v in required.values()} == modules
+            and required
+            and not assigned.intersection(required),
+            "red-proof: marker, suite or owner mismatch",
+        )
+        markers.add(marker)
+        assigned.update(required)
+        scheduled.append((group, required))
+    require(
+        found == expected and assigned == selected.keys(), "red-proof: incomplete stage sequence"
+    )
+    return scheduled
+
+
+def pending(config, spec, original):
+    """Run only new introductions, plus tests explicitly replayed against unchanged base code."""
+    return [
+        (group, required)
+        for group, required in groups(config, spec)
+        if group["marker"] not in original or group.get("baseline") is True
+    ]
+
+
+def overlay(original, pr, tests):
+    require(
+        tests and all(path in pr and pr[path] != original.get(path) for path in tests),
+        "red-proof: missing or unchanged baseline tests",
+    )
+    return {**original, **{name: pr[name] for name in tests}}
+
+
 def plan(history, base, head, candidate):
     original, pr, merge = (history.tree(rev) for rev in (base, head, candidate))
     for parent in (base, head):
@@ -52,45 +113,49 @@ def plan(history, base, head, candidate):
         require(path in pr and pr[path] == merge.get(path), f"red-proof: changed {path}")
     spec = tomllib.loads(history.git("show", head + ":" + POLICY))
     config = tomllib.loads(history.git("show", head + ":ci/stage.toml"))
-    selected = cases(config, spec)
-    groups = []
+    scheduled = []
     covered = set()
-    for group in spec["steps"]:
+    previous = base
+    for group, required in pending(config, spec, original):
         marker = group["marker"]
-        if marker in original:
-            continue
-        revisions = history.git(
-            "log", "--format=%H", "--diff-filter=A", base + ".." + head, "--", marker
-        ).splitlines()
-        require(len(revisions) == 1, "red-proof: missing or ambiguous marker " + marker)
-        red = revisions[0]
-        require(len({base, red, head}) == 3, "red-proof: distinct BASE, RED and HEAD required")
-        for before, after in ((base, red), (red, head)):
-            require(
-                history.git("merge-base", before, after).strip() == before,
-                "red-proof: wrong ancestry",
-            )
-        parents = history.git("show", "-s", "--format=%P", red).split()
-        require(len(parents) == 1, "red-proof: skeleton must be an ordinary commit")
-        first, tree = history.tree(parents[0]), history.tree(red)
         modules = group["modules"]
-        require(
-            modules and marker not in first and marker in tree,
-            "red-proof: expected additive registration",
-        )
-        changed = {p for p in tree.keys() | first.keys() if first.get(p) != tree.get(p)}
-        roots = tuple("extension/" if m == "extension" else "crates/" + m + "/" for m in modules)
-        for path in changed:
-            if (
-                path in {"Cargo.toml", "Cargo.lock", ".cargo/config.toml"}
-                and "extension" not in modules
-            ):
-                continue
+        if group.get("baseline") is True:
+            red = base
+            tree = overlay(original, pr, {value[1] for value in required.values()})
+        else:
+            revisions = history.git(
+                "log", "--format=%H", "--diff-filter=A", base + ".." + head, "--", marker
+            ).splitlines()
+            require(len(revisions) == 1, "red-proof: missing or ambiguous marker " + marker)
+            red = revisions[0]
+            require(len({base, red, head}) == 3, "red-proof: distinct BASE, RED and HEAD required")
+            for before, after in ((previous, red), (red, head)):
+                require(
+                    history.git("merge-base", before, after).strip() == before,
+                    "red-proof: wrong ancestry",
+                )
+            previous = red
+            parents = history.git("show", "-s", "--format=%P", red).split()
+            require(len(parents) == 1, "red-proof: skeleton must be an ordinary commit")
+            first, tree = history.tree(parents[0]), history.tree(red)
             require(
-                path in tree and path not in first and path.startswith(roots),
-                f"red-proof: unexpected scope {path}",
+                modules and marker not in first and marker in tree,
+                "red-proof: expected additive registration",
             )
-        required = {k: v for k, v in selected.items() if v[0] in modules}
+            changed = {p for p in tree.keys() | first.keys() if first.get(p) != tree.get(p)}
+            roots = tuple(
+                "extension/" if m == "extension" else "crates/" + m + "/" for m in modules
+            )
+            for path in changed:
+                if (
+                    path in {"Cargo.toml", "Cargo.lock", ".cargo/config.toml"}
+                    and "extension" not in modules
+                ):
+                    continue
+                require(
+                    path in tree and path not in first and path.startswith(roots),
+                    f"red-proof: unexpected scope {path}",
+                )
         require(
             {v[0] for v in required.values()} == set(modules)
             and not covered.intersection(required),
@@ -116,16 +181,16 @@ def plan(history, base, head, candidate):
             all(p in tree and tree[p] == pr.get(p) == merge.get(p) for p in frozen),
             "red-proof: test or input changed",
         )
-        groups.append((red, tree, required, {p: tree[p][1] for p in sorted(frozen)}))
-    require(groups, "red-proof: existing behavior needs a baseline test")
+        scheduled.append((red, tree, required, {p: tree[p][1] for p in sorted(frozen)}))
+    require(scheduled, "red-proof: existing behavior needs a baseline test")
     evidence = {
         "base": base,
         "head": head,
         "candidate": candidate,
         "assertions": {k: spec["assertions"][k] for k in sorted(covered)},
-        "introductions": [{"red": red, "inputs": ids} for red, _, _, ids in groups],
+        "introductions": [{"red": red, "inputs": ids} for red, _, _, ids in scheduled],
     }
-    return evidence, groups, merge
+    return evidence, scheduled, merge
 
 
 def execute(history, snapshot, dest, cases_to_run, phase, reports):
@@ -134,7 +199,7 @@ def execute(history, snapshot, dest, cases_to_run, phase, reports):
         for path, entry in snapshot.items()
         if path in INPUTS
         or path.startswith(("crates/", "extension/", "tests/fixtures/"))
-        or path == "assets/ghidrarax.png"
+        or path in {"assets/ghidrarax.png", "assets/ghidrarax-mark.svg"}
     }
     history.materialize(data, dest)
     env = dict(

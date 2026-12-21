@@ -108,6 +108,66 @@ class LicenseTests(unittest.TestCase):
                 modified["review"]["x86"][field] = new
                 licenses.check_manifest(modified)
 
+    def test_notice_sources_bind_the_archive_and_repository_version(self):
+        import io
+        import tarfile
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from scripts.python import notices
+        from scripts.python.common import sha256
+
+        with TemporaryDirectory() as folder:
+            archive = Path(folder) / "sample.crate"
+            with tarfile.open(archive, "w:gz") as sample:
+                for name, text in {
+                    "Cargo.toml": b'[package]\nname="sample"\nversion="1.2.3"\nlicense="MIT"',
+                    "LICENSE": b"Notice with exact spacing\n",
+                    "nested/COPYRIGHT": b"Nested attribution",
+                    "src/lib.rs": b"// Source code stays outside the notice.",
+                }.items():
+                    info = tarfile.TarInfo(f"sample-1.2.3/{name}")
+                    info.size = len(text)
+                    sample.addfile(info, io.BytesIO(text))
+            digest = sha256(archive)
+            manifest, rev, documents = notices.read_archive(archive, "sample-1.2.3", digest)
+            self.assertEqual(manifest["license"], "MIT")
+            self.assertIsNone(rev)
+            self.assertEqual(set(documents), {"LICENSE", "nested/COPYRIGHT"})
+            self.assertEqual(documents["LICENSE"], b"Notice with exact spacing\n")
+            archive.write_bytes(archive.read_bytes() + b"changed")
+            with self.assertRaisesRegex(CheckError, "changed Cargo archive"):
+                notices.read_archive(archive, "sample-1.2.3", digest)
+
+        data = toml(ROOT / "ci/cargo-notices.toml")
+        for name, source in data["packages"].items():
+            if source["basis"] != "upstream":
+                continue
+            package = {
+                "name": name,
+                "version": source["version"],
+                "repository": "https://example.org/test",
+            }
+            files = {}
+            notices.supplement(data, package, source["revision"], files)
+            self.assertTrue(files)
+            with self.assertRaisesRegex(CheckError, "changed source"):
+                notices.supplement(data, package, "0" * 40, {})
+            bad = deepcopy(data)
+            bad["checksums"][source["files"][0]] = "0" * 64
+            with self.assertRaisesRegex(CheckError, "modified upstream notice"):
+                notices.supplement(bad, package, source["revision"], {})
+
+    def test_extension_includes_port_and_dependency_notices(self):
+        from scripts.python import ghidra
+
+        files = ghidra.package_files()
+        self.assertIn("GhidraRAX/THIRD_PARTY_NOTICES", files, "missing top-level notice")
+        body = files["GhidraRAX/THIRD_PARTY_NOTICES"].read_text()
+        for part in ["Unicorn", "LGPL-2.1-or-later", "rax-worker", "QEMU", "licenses/cargo.txt"]:
+            self.assertIn(part, body)
+        self.assertIn("GhidraRAX/licenses/cargo.txt", files)
+
     def test_static_port_requires_corresponding_sources_and_both_notices(self):
         from scripts.python import ghidra
 

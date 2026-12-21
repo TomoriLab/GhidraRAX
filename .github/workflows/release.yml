@@ -4,8 +4,9 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
-# Stage 1b verifies a development ZIP and blocks publication. No publishing token is requested.
+# Only protected-main verification is enabled. No publication permission is requested.
 permissions:
+  actions: read
   contents: read
 
 jobs:

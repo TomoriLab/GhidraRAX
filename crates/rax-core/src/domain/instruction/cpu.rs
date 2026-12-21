@@ -164,9 +164,52 @@ impl Machine<'_> {
         if let Some(memory) = self.memory {
             memory.allow(address, u64::from(width / 8), false)?;
         }
-        let cell = format!("ram@{address:016x}");
-        self.result.loads.push(cell.clone());
-        self.number(&cell, width)
+        // A named snapshot word may cover the middle of this load, or only part of it.
+        // Agree on every overlapping byte, including the reason for unknown bits.
+        let mut lanes = [None; 8];
+        for word in &self.input.reads {
+            let Some(raw) = word.name.strip_prefix("ram@") else {
+                continue;
+            };
+            let start = u64::from_str_radix(raw, 16).map_err(|_| Stop::SemanticMismatch)?;
+            let data = word.value;
+            if !data.width().is_multiple_of(8) {
+                return Err(Stop::SemanticMismatch);
+            }
+            start
+                .checked_add(u64::from(data.width() / 8) - 1)
+                .ok_or(Stop::Fault)?;
+            for (i, lane) in lanes.iter_mut().enumerate().take(usize::from(width / 8)) {
+                let offset = (address + i as u64).wrapping_sub(start);
+                if offset >= u64::from(data.width() / 8) {
+                    continue;
+                }
+                let shift = 8 * offset;
+                let part = (
+                    (data.bits() >> shift) & 255,
+                    (data.known() >> shift) & 255,
+                    (data.arch_undefined() >> shift) & 255,
+                );
+                if lane.is_some_and(|other| other != part) {
+                    return Err(Stop::SemanticMismatch);
+                }
+                *lane = Some(part);
+                self.dependencies.borrow_mut().insert(word.name.clone());
+            }
+        }
+        let (mut bits, mut known, mut undefined) = (0, 0, 0);
+        for (i, part) in lanes.iter().enumerate() {
+            if let Some((value, mask, unresolved)) = part {
+                bits |= value << (i * 8);
+                known |= mask << (i * 8);
+                undefined |= unresolved << (i * 8);
+            }
+        }
+        let missing = (u64::MAX >> (64 - width)) & !(known | undefined);
+        self.result.loads.push(format!("ram@{address:016x}"));
+        MaskedValue::from_masks(width, bits, known, missing, undefined)
+            .expect("the selected lanes form disjoint bit partitions")
+            .require_known()
     }
 
     pub fn jump(&mut self, address: u64) {

@@ -15,10 +15,13 @@ required_files = [
     "Cargo.toml",
     "LICENSE",
     "README.md",
+    "THIRD_PARTY_NOTICES",
+    "assets/ghidrarax-mark.svg",
     "assets/ghidrarax.png",
     "assets/ghidrarax.svg",
     "ci/analysis.toml",
     "ci/architecture.toml",
+    "ci/cargo-notices.toml",
     "ci/checkstyle.xml",
     "ci/plan.markdownlint-cli2.jsonc",
     "ci/readme.markdownlint-cli2.jsonc",
@@ -89,8 +92,16 @@ required_files = [
     "docs/stage-0.ko.md",
     "docs/stage-1a.ko.md",
     "docs/stage-1b.ko.md",
+    "docs/stage-2.ko.md",
+    "docs/stage-3.ko.md",
+    "docs/stage-4.ko.md",
+    "docs/stage-5.ko.md",
+    "docs/stage-6.ko.md",
+    "docs/stage-7.ko.md",
+    "docs/stage-8.ko.md",
     "docs/ui-preview.ko.html",
     "docs/ui-run-history.ko.html",
+    "docs/usage.ko.md",
     "extension/Module.manifest",
     "extension/build.gradle",
     "extension/extension.properties",
@@ -104,6 +115,7 @@ required_files = [
     "extension/src/main/java/ghidrarax/application/cpu/Abi.java",
     "extension/src/main/java/ghidrarax/application/cpu/Checkpoints.java",
     "extension/src/main/java/ghidrarax/application/cpu/CpuImage.java",
+    "extension/src/main/java/ghidrarax/application/cpu/MemoryWords.java",
     "extension/src/main/java/ghidrarax/application/cpu/Setup.java",
     "extension/src/main/java/ghidrarax/application/cpu/Watches.java",
     "extension/src/main/java/ghidrarax/application/edit/ApplyReview.java",
@@ -136,6 +148,7 @@ required_files = [
     "extension/src/main/java/ghidrarax/infrastructure/guest/Convention.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/FixtureGuest.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/GuestUpload.java",
+    "extension/src/main/java/ghidrarax/infrastructure/guest/Highlights.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/Observer.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/PcodeGuest.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/Scope.java",
@@ -147,6 +160,7 @@ required_files = [
     "extension/src/main/java/ghidrarax/infrastructure/records/Capture.java",
     "extension/src/main/java/ghidrarax/infrastructure/records/LocalRecords.java",
     "extension/src/main/java/ghidrarax/infrastructure/records/Replay.java",
+    "extension/src/main/java/ghidrarax/presentation/about/AboutPanel.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/FlowGraph.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/FunctionPanel.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/PathPanel.java",
@@ -155,6 +169,20 @@ required_files = [
     "extension/src/main/java/ghidrarax/presentation/execution/RunPanel.java",
     "extension/src/main/java/ghidrarax/presentation/process/ProcessPanel.java",
     "extension/src/main/java/ghidrarax/presentation/records/RecordPanel.java",
+    "licenses/cargo/accesskit-LICENSE-APACHE.txt",
+    "licenses/cargo/accesskit-LICENSE-MIT.txt",
+    "licenses/cargo/accesskit-LICENSE.chromium.txt",
+    "licenses/cargo/harfrust-LICENSE.txt",
+    "licenses/cargo/lyon-LICENSE-APACHE.txt",
+    "licenses/cargo/lyon-LICENSE-MIT.txt",
+    "licenses/cargo/pathfinder-LICENSE-APACHE.txt",
+    "licenses/cargo/pathfinder-LICENSE-MIT.txt",
+    "licenses/cargo/profiling-LICENSE-APACHE.txt",
+    "licenses/cargo/profiling-LICENSE-MIT.txt",
+    "licenses/cargo/rspirv-LICENSE.txt",
+    "licenses/cargo/rust_debug-LICENSE.txt",
+    "licenses/cargo/taffy-LICENSE.txt",
+    "licenses/cargo/xim-rs-LICENSE.txt",
     "licenses/unicorn/NOTICE.md",
     "licenses/unicorn/RELINK.md",
     "pyproject.toml",
@@ -165,6 +193,7 @@ required_files = [
     "scripts/js/package.json",
     "scripts/python/__init__.py",
     "scripts/python/__main__.py",
+    "scripts/python/acceptance.py",
     "scripts/python/analysis.py",
     "scripts/python/architecture.py",
     "scripts/python/bootstrap.py",
@@ -182,6 +211,7 @@ required_files = [
     "scripts/python/lint.py",
     "scripts/python/linux_reference.py",
     "scripts/python/measurement.py",
+    "scripts/python/notices.py",
     "scripts/python/policy.py",
     "scripts/python/process_cases.py",
     "scripts/python/process_checks.py",
@@ -238,6 +268,7 @@ required_tests = [
     "extension/src/test/java/ghidrarax/application/analysis/AnalysisJobsTest.java",
     "extension/src/test/java/ghidrarax/application/analysis/PathsTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/AbiTest.java",
+    "extension/src/test/java/ghidrarax/application/cpu/MemoryWordsTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/SetupTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/WatchesTest.java",
     "extension/src/test/java/ghidrarax/application/edit/ReviewTest.java",
@@ -273,6 +304,8 @@ required_tests = [
     "tests/fixtures/step-values.csv",
     "tests/fixtures/x86/compare.rs",
     "tests/java/HostSmoke.java",
+    "tests/java/HostSmokeBrowser.java",
+    "tests/java/HostSmokeLauncher.java",
     "tests/js/ui.mjs",
     "tests/python/projects.py",
     "tests/python/test_architecture.py",
@@ -290,12 +323,14 @@ required_tests = [
 
 [inputs]
 ".cargo/ci.toml" = "f01c8bcb34d0a56ae0e4c2c55837dc02fdca61ac0c489de2b6a39b97e2851970"
-".cargo/config.toml" = "c66e0a590f696babd299ad8cf05195f84cccf3c350b0dc5452cede4dafc672b3"
+".cargo/config.toml" = "0196e1ab6751dc96869a6608c0a05f7d8e87e9c19d69d36dd49208e622f93370"
 "Cargo.lock" = "f2e95f353ae168e45e37ed1ceeda4279c8e7fe44e5679e2b6bea79382e5b75dc"
+"THIRD_PARTY_NOTICES" = "30f281fbbfc3051940072df3a0a7f5a6e99f1032225987cad187947e9d1bc6ef"
 "ci/analysis.toml" = "8807640afd2ef5e9b9ed7d5b33d6394ccbb337adeea604291a3ed0252c9cc666"
 "ci/architecture.toml" = "8d299a1a8ebea8811419070162dca1267832e6eeb999c3b162a7d69fd5c4f04a"
-"ci/red.toml" = "3ce7612eeaa9219c92494193c4a6283ea317bb188589ae7072310687b8ecc07d"
-"ci/third-party.toml" = "3f568136da0e82ce155c2f595f5f4a061d09420f0734b7d0a7feef1ce90720e8"
+"ci/cargo-notices.toml" = "591cee2743200688cc4ce5ca9afb26621b41dcd5b22839a20e340d77bcfafdba"
+"ci/red.toml" = "72fc942141452127cef2bd725db03bca65f48753534528ed90dd4000d32ef634"
+"ci/third-party.toml" = "072b9740f00939d43195f7a2dc2bd158597b1970aa151413155129a4cd2ad7e8"
 "ci/toolchains.toml" = "f34783756fcf778463fdca9e92e3f71ae8955a441ac589fb7ed587d8d8ac2306"
 "crates/rax-core/src/domain/instruction/unicorn.rs" = "a6cc5ed5a6db8070ffa6d7aa066e7b999e87eb312292bcb2b7616de931f82f26"
 "docs/cpu-smoke-cases.csv" = "44d237cf06a83882dbbb644351e26f6b34ebefa8c0402f39bd5406b4fd6c1bbb"
@@ -521,6 +556,8 @@ instructions = [
     "decline_invalid_reads_and_version_wrap_for_each_effect",
     "branch_offsets_and_stack_arithmetic_are_checked",
     "arm_flags_match_signed_bounds_and_unsigned_carry",
+    "memory_reads_consume_only_the_addressed_byte_lanes",
+    "a_malformed_seed_cannot_alias_the_bottom_of_memory",
 ]
 ports = [
     "compares_declared_contracts_with_reviewed_matrix",
@@ -571,6 +608,7 @@ inspector = [
 display = [
     "presentation::history::display::shows_unknown_nibbles_and_little_endian_instruction_bytes",
     "presentation::history::display::process_review_includes_the_module_and_selected_call",
+    "presentation::history::display::copy_includes_mask_source_and_only_the_reads_used_by_the_step",
 ]
 boundaries = [
     "round_trip_each_route_and_reason",
@@ -583,6 +621,9 @@ history = [
 ]
 pages = [
     "all_steps_can_be_saved_without_moving_the_inspector_selection",
+    "wide_windows_keep_the_cpu_cursor_and_every_note_within_a_frame",
+    "a_single_oversized_decision_cannot_leave_a_pending_step",
+    "only_current_host_metadata_can_be_sent_to_the_inspector",
 ]
 path_wire = [
     "path_protocol_preserves_first_difference_and_unknown_results",
@@ -592,6 +633,7 @@ prepare = [
     "confirmed_synthetic_output_retains_the_assumptions_and_writer",
 ]
 process_wire = [
+    "raw_console_chunks_are_pinned_to_the_confirmed_guest_boundary",
     "guest_snapshot_round_trips_syscalls_and_inspector_navigation",
     "malformed_fragments_and_unsupported_services_fail_locally",
     "rejects_late_files_and_preserves_unknown_syscall_side_effects",
@@ -610,6 +652,7 @@ sources = [
     "extension/src/main/java/ghidrarax/application/cpu/Abi.java",
     "extension/src/main/java/ghidrarax/application/cpu/Checkpoints.java",
     "extension/src/main/java/ghidrarax/application/cpu/CpuImage.java",
+    "extension/src/main/java/ghidrarax/application/cpu/MemoryWords.java",
     "extension/src/main/java/ghidrarax/application/cpu/Setup.java",
     "extension/src/main/java/ghidrarax/application/cpu/Watches.java",
     "extension/src/main/java/ghidrarax/application/edit/ApplyReview.java",
@@ -642,6 +685,7 @@ sources = [
     "extension/src/main/java/ghidrarax/infrastructure/guest/Convention.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/FixtureGuest.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/GuestUpload.java",
+    "extension/src/main/java/ghidrarax/infrastructure/guest/Highlights.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/Observer.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/PcodeGuest.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/Scope.java",
@@ -653,6 +697,7 @@ sources = [
     "extension/src/main/java/ghidrarax/infrastructure/records/Capture.java",
     "extension/src/main/java/ghidrarax/infrastructure/records/LocalRecords.java",
     "extension/src/main/java/ghidrarax/infrastructure/records/Replay.java",
+    "extension/src/main/java/ghidrarax/presentation/about/AboutPanel.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/FlowGraph.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/FunctionPanel.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/PathPanel.java",
@@ -668,6 +713,7 @@ test_sources = [
     "extension/src/test/java/ghidrarax/application/analysis/AnalysisJobsTest.java",
     "extension/src/test/java/ghidrarax/application/analysis/PathsTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/AbiTest.java",
+    "extension/src/test/java/ghidrarax/application/cpu/MemoryWordsTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/SetupTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/WatchesTest.java",
     "extension/src/test/java/ghidrarax/application/edit/ReviewTest.java",
@@ -698,6 +744,7 @@ test_sources = [
     "unavailableOrChangedObjectsCannotApply",
 ]
 "ghidrarax.infrastructure.guest.InstructionTest" = [
+    "wideCpuStateStaysWithinFramesAndRecoversEveryStep",
     "realGuestAndBothEorPaths",
     "independentUnknownDoesNotExecute",
     "nativeX86LogicalAndBranch",
@@ -709,6 +756,7 @@ test_sources = [
     "eorFollowedByConcreteConsumer",
     "repeatedAddressesAreCommittedInBoundedBatches",
     "addressContextCannotCarryAcrossInstructionBoundaries",
+    "overlappingStackWordsShareBytesAndRetainReasons",
     "aStoreOverlappingTheFirstCodeByteIsRejected",
     "declaredTransitionMustAgreeWithWhatGhidraDid",
     "theCallbackItselfCanStopAnUninitializedAccess",
@@ -716,10 +764,14 @@ test_sources = [
     "staleReadbackClearsPendingCredit",
     "eightArithmeticFormsAndLahf",
     "unregisteredFormStopsBeforeExecution",
+    "listingBoundariesAreCheckedBeforeTheFirstStep",
     "rejectsSparseOrReorderedEntryPointsAndCancelledDiscovery",
     "compilerStorageMustAgreeWithTheSelectedConvention",
     "restoresStackStateAndMaskOnANewRun",
     "anApprovedBundleCommitsOnceAndPreservesForeignTransactions",
+    "replaysGuestAcrossExecutionBatchesAndTheConsoleTail",
+    "processArchiveIncludesBinaryOutputAndUncommittedFaults",
+    "replaysTheFailureAfterTheLastCommittedInstruction",
     "recordsTheCompleteTraceAndChecksLoadedBytesBeforeReplay",
     "pathFailuresAreExplicitAndDoNotClaimInfeasibility",
     "replaysTheAlternativeUsingRealPcodeOnBothGuests",
@@ -742,6 +794,10 @@ test_sources = [
     "integerArgumentsAndReturnAreAligned",
     "refusesToGuessACustomCallingConvention",
 ]
+"ghidrarax.application.cpu.MemoryWordsTest" = [
+    "aNarrowWritePreservesBothUncertaintyClasses",
+    "conflictsAndVersionOverflowDoNotAuthorizeAnAccess",
+]
 "ghidrarax.application.cpu.SetupTest" = [
     "initialMemoryIsLittleEndianAndManualStubsHavePriority",
     "ambiguousArgumentsAndInvalidRowsFailBeforeExecution",
@@ -763,6 +819,7 @@ test_sources = [
 "ghidrarax.application.execution.GuardTest" = [
     "virtualProcessStopsBetweenChunks",
     "comparisonHonorsCancellationAndOneSharedDeadline",
+    "rejectsResultsThatArriveAfterAnEditOrAnotherRun",
     "cancelOnlyTheActiveExecution",
     "navigationMustMatchEveryCoordinate",
 ]
@@ -793,6 +850,8 @@ test_sources = [
     "stepAndRetry",
 ]
 "ghidrarax.infrastructure.ipc.WorkerFailureTest" = [
+    "staleOrLostReviewRepliesCannotMoveTheSelection",
+    "consoleEvidenceRejectsStaleTruncatedAndReorderedBlocks",
     "archivingRejectsForeignOrMissingRows",
     "requiresTheRightProcessAndCapabilities",
     "refusesAlteredKeysAndBatchBounds",
@@ -820,6 +879,9 @@ test_sources = [
     "rechecksTheEvidenceAfterPreviewInBothThemes",
 ]
 "ghidrarax.presentation.execution.RunPanelTest" = [
+    "largeFontsPreserveAddressesAndTheRunState",
+    "defaultCodeBrowserDockKeepsHistoryAndEvidenceVisible",
+    "shortcutsAndRegisterDeltasPreserveUncertainty",
     "rendersOnlyCommittedSteps",
     "localSourceSelectionIsSeparateFromListing",
     "conditionUsesReadSetAndConfirmedProducer",
@@ -863,6 +925,7 @@ desktop = [
     "DesktopTests.test_identity_and_history",
     "DesktopTests.test_exactly_four_environments",
     "DesktopTests.test_limit_is_bytes",
+    "DesktopTests.test_protected_rehearsal_binds_reviewer_attempt_and_download",
 ]
 entrypoints = [
     "EntryPoints.test_base_revision_is_full_length",
@@ -878,6 +941,8 @@ licenses = [
     "LicenseTests.test_reviewed_qemu_fragments_and_port_are_bound",
     "LicenseTests.test_approval_scope_cannot_be_inferred_from_an_arithmetic_test",
     "LicenseTests.test_static_port_requires_corresponding_sources_and_both_notices",
+    "LicenseTests.test_extension_includes_port_and_dependency_notices",
+    "LicenseTests.test_notice_sources_bind_the_archive_and_repository_version",
 ]
 lint = [
     "LintTests.test_required_inventory",
@@ -908,6 +973,8 @@ red = [
     "CargoProofTests.test_cargo_new_and_existing_failure_proofs",
     "CargoProofTests.test_cargo_rejects_changed_inputs_and_history",
     "CargoProofTests.test_cargo_demands_one_real_assertion_and_green",
+    "StageSequenceTests.test_each_stage_owns_distinct_assertions_for_the_declared_files",
+    "StageSequenceTests.test_existing_markers_only_skip_their_own_introduction",
 ]
 semantics = [
     "TraceTests.test_per_step_counts_and_writes",
@@ -927,4 +994,5 @@ version = [
     "VersionTests.test_zip_receipts",
     "VersionTests.test_version_metadata_cannot_override_cargo",
     "VersionTests.test_jdk_property_and_manifest_scope",
+    "VersionTests.test_source_bundle_keeps_its_identity_under_the_workspace",
 ]

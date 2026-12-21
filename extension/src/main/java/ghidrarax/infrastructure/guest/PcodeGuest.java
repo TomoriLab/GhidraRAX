@@ -13,6 +13,7 @@ import ghidra.util.exception.UsrException;
 import ghidra.program.model.listing.Program;
 import ghidrarax.application.execution.InstrumentedGuest;
 import ghidrarax.application.cpu.CpuImage;
+import ghidrarax.application.cpu.MemoryWords;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
@@ -63,6 +64,11 @@ public final class PcodeGuest implements InstrumentedGuest {
     }
 
     public CpuImage entry() {return configuration;}
+
+    public CpuImage entryState() {
+        return new CpuImage(initial.pc,initial.cells,configuration.regions(),configuration.calls(),
+            initial.sources,configuration.userMode(),configuration.function(),configuration.limit());
+    }
 
     public CpuImage image() {
         return new CpuImage(saved.pc,saved.cells,configuration.regions(),configuration.calls(),
@@ -226,7 +232,11 @@ public final class PcodeGuest implements InstrumentedGuest {
                 expected.width(),bits,expected.known(),expected.unknown());
             observed.add(actual);
             writes.add(actual.name());
-            cells.put(actual.name(),actual);
+            if (memory(actual)) {
+                new MemoryWords(cells).write(actual);
+            } else {
+                cells.put(actual.name(),actual);
+            }
         }
         if (!stores.equals(observer.stores)) {
             throw new IOException("Guest readback mismatch");

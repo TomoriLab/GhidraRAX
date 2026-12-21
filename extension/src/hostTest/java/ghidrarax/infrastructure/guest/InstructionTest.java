@@ -73,6 +73,24 @@ public final class InstructionTest {
         }
     }
 
+    @Test public void wideCpuStateStaysWithinFramesAndRecoversEveryStep() throws Exception {
+        var words=java.util.stream.IntStream.range(0,340).mapToObj(i->
+            Cell.constant("ram@%016x".formatted(0x70000000L+8L*i),64,i)).toList();
+        check(X86,"ebfe",words,(program,target,guest,worker)->{
+            var tail=new Session(target,worker,guest).execute("run",40,()->false);
+            assertEquals(40,tail.confirmed(),"large trace committed");
+            assertEquals(40,tail.steps().getLast().sequence());
+            assertTrue(tail.steps().size()<40);
+            var full=ghidrarax.infrastructure.records.Capture.history(worker,tail);
+            for (int index=0;index<40;index++) {
+                var row=full.steps().get(index);
+                assertEquals(index+1,row.sequence());
+                assertEquals(words.getLast(),row.input().reads().getLast());
+            }
+            assertEquals(40,full.notes().size());
+        });
+    }
+
     @Test public void realGuestAndBothEorPaths() throws Exception {
         check(ARM,"0000004a1f2003d50000014a",List.of(Cell.constant("X1",64,-1L)),
             (program,target,guest,worker)->{
@@ -389,6 +407,31 @@ public final class InstructionTest {
     }
 
 
+    @Test public void overlappingStackWordsShareBytesAndRetainReasons() throws Exception {
+        String slot="ram@0000000070000000";
+        for (var arch:List.of(X86,ARM)) {
+            var code=arch.equals(ARM)?"e00700b9e00340f9":"89442404488b0424";
+            var input=List.of(Cell.constant(arch.equals(ARM)?"X0":"RAX",64,0x88776655L),
+                new Cell(slot,0,64,0x44332211,0xffffffffL,List.of(new Range(32,32,"missing_input"))));
+            check(arch,code,input,(program,target,guest,worker)->{
+                var session=new Session(target,worker,guest);
+                var trace=session.execute("step",1,()->false);
+                assertEquals(1,trace.confirmed());
+                var upper=guest.image().cells().stream().filter(c->c.name().equals(slot)).findFirst().orElseThrow();
+                assertEquals(-1L,upper.known(),"store fills only the written bytes");
+                assertEquals(0x8877665544332211L,upper.bits());
+                var read=session.execute("step",1,()->false);
+                assertEquals(0x8877665544332211L,read.steps().getLast().change().writes().getFirst().bits());
+                assertEquals(List.of(slot),guest.effects().loads());
+            });
+            var load=arch.equals(ARM)?"e10740b9":"8b4c2404";
+            check(arch,load,List.of(Cell.constant(slot,64,0x8877665544332211L)),(program,target,guest,worker)->{
+                var result=new Session(target,worker,guest).execute("step",1,()->false);
+                assertEquals(0x88776655L,result.steps().getFirst().change().writes().getFirst().bits());
+            });
+        }
+    }
+
     @Test public void aStoreOverlappingTheFirstCodeByteIsRejected() throws Exception {
         check(X86,"89442404",List.of(Cell.constant("RAX",64,0x41424344L),
                 Cell.constant("RSP",64,PC-6)),(program,target,guest,worker)->{
@@ -588,6 +631,32 @@ public final class InstructionTest {
         });
     }
 
+    @Test public void listingBoundariesAreCheckedBeforeTheFirstStep() throws Exception {
+        for (String arch:List.of(X86,ARM)) {
+            String code=arch.equals(X86)?"b81000000090":"0000004a1f2003d5";
+            check(arch,code,List.of(),(program,target,guest,worker)->{
+                var start=program.getLanguage().getDefaultSpace().getAddress(PC);
+                var body=new ghidra.program.model.address.AddressSet(start,start.add(code.length()/2-1));
+                var half=new ghidra.program.model.address.AddressSet(start.add(1),body.getMaxAddress());
+                var shortEnd=new ghidra.program.model.address.AddressSet(start,start.add(1));
+                if (ARM.equals(arch)) {
+                    assertThrows(IllegalArgumentException.class,()->Scope.selection(half,false).validate(program));
+                }
+                int tx=program.startTransaction("decode for boundary check");
+                try {
+                    assertTrue(new ghidra.app.cmd.disassemble.DisassembleCommand(start,body,true)
+                        .applyTo(program,TaskMonitor.DUMMY));
+                } finally {
+                    program.endTransaction(tx,true);
+                }
+                assertThrows(IllegalArgumentException.class,()->Scope.selection(half,false).validate(program));
+                assertThrows(IllegalArgumentException.class,()->Scope.selection(shortEnd,false).validate(program));
+                assertEquals(start,Scope.selection(body,false).validate(program).start());
+                assertEquals(0,worker.status().confirmed());
+            });
+        }
+    }
+
     @Test public void rejectsSparseOrReorderedEntryPointsAndCancelledDiscovery() throws Exception {
         check(X86,"90909090",List.of(),(program,target,guest,worker)->{
             var address=program.getAddressFactory().getDefaultAddressSpace().getAddress(PC);
@@ -749,6 +818,103 @@ public final class InstructionTest {
         });
     }
 
+    @Test public void replaysGuestAcrossExecutionBatchesAndTheConsoleTail() throws Exception {
+        var build=new ghidrarax.application.records.Recording.Build("0.1.0-dev","id","rev","12.2",1,1,
+            "rules","a".repeat(64));
+        var capture=new ghidrarax.infrastructure.records.Capture(build);
+        var source=Path.of(System.getProperty("rax.root"),"tests/fixtures/process/x86_64-hello.hex");
+        var hello=HexFormat.of().parseHex(java.nio.file.Files.readString(source).replace("\n",""));
+        int prefix=10_000;
+        int payload=0x4000;
+        int length=65537;
+        var data=java.util.Arrays.copyOf(hello,payload+length);
+        var bytes=java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        bytes.putLong(96,290+prefix).putLong(104,290+prefix);
+        bytes.putLong(128,payload).putLong(136,0x410000).putLong(152,length).putLong(160,length);
+        java.util.Arrays.fill(data,256,256+prefix,(byte)0x90);
+        System.arraycopy(hello,256,data,256+prefix,34);
+        bytes.putInt(256+prefix+6,0x410000).putInt(256+prefix+11,length);
+        data[payload]=(byte)0xff;
+        data[data.length-1]=(byte)0x80;
+        var hash=java.security.MessageDigest.getInstance("SHA-256");
+        hash.update(data,payload,length);
+        var expected=HexFormat.of().formatHex(hash.digest());
+        check(X86,"90",List.of(),(program,previous,guest,worker)->{
+            int tx=program.startTransaction("Guest with binary output");
+            try {
+                program.getMemory().createFileBytes("large",0,data.length,
+                    new java.io.ByteArrayInputStream(data),TaskMonitor.DUMMY);
+            } finally {
+                program.endTransaction(tx,true);
+            }
+            var target=new Target(2,previous.program(),program.getModificationNumber(),X86,
+                previous.space(),0,-1L);
+            var options=new ghidrarax.application.process.GuestOptions("0 /large","","","",7);
+            worker.open(target);
+            new ghidrarax.infrastructure.guest.GuestUpload().load(worker,program,options,options.tree(1));
+            assertEquals(prefix,worker.advance(prefix).snapshot().confirmed());
+            var stopped=worker.advance(12).snapshot();
+            assertEquals("Exited(7)",stopped.state());
+            var record=capture.recording("large",program,target,null,options,worker,stopped);
+            assertTrue(record.findings().contains("stdout SHA-256   "+expected),"all binary bytes");
+            var replayer=new ghidrarax.infrastructure.records.Replay(capture,
+                ()->new WorkerClient(BINARY,metadata,unused->{},unused->{}));
+            assertTrue(replayer.verify(program,target.program(),record),"more than 10,000 steps");
+        });
+    }
+
+    @Test public void processArchiveIncludesBinaryOutputAndUncommittedFaults() throws Exception {
+        var build=new ghidrarax.application.records.Recording.Build("0.1.0-dev","id","rev","12.2",1,1,
+            "rules","a".repeat(64));
+        var capture=new ghidrarax.infrastructure.records.Capture(build);
+        var source=Path.of(System.getProperty("rax.root"),"tests/fixtures/process/aarch64-hello.hex");
+        var binary=HexFormat.of().parseHex(java.nio.file.Files.readString(source).replace("\n",""));
+        // The first syscall writes four bytes. The second requests an unsupported service.
+        System.arraycopy(HexFormat.of().parseHex("e8ff8fd2010000d4"),0,binary,280,8);
+        check(ARM,"1f2003d5",List.of(),(program,previous,guest,worker)->{
+            int tx=program.startTransaction("Guest image");
+            try {
+                program.getMemory().createFileBytes("guest",0,binary.length,
+                    new java.io.ByteArrayInputStream(binary),TaskMonitor.DUMMY);
+            } finally {
+                program.endTransaction(tx,true);
+            }
+            var target=new Target(2,previous.program(),program.getModificationNumber(),ARM,
+                previous.space(),0,-1L);
+            var options=new ghidrarax.application.process.GuestOptions("0 /app","","LANG=C","",7);
+            worker.open(target);
+            new ghidrarax.infrastructure.guest.GuestUpload().load(worker,program,options,options.tree(1));
+            var stopped=worker.advance(16).snapshot();
+            assertEquals("Stopped(Unsupported)",stopped.state());
+            var record=capture.recording("guest",program,target,null,options,worker,stopped);
+            assertTrue(record.findings().contains("stdout SHA-256   "+
+                "0efd3adafcbf7fcc490c3b4bb9766058b72b5701cc35fab617402a0716e33b48"),"raw guest stdout");
+            var replayer=new ghidrarax.infrastructure.records.Replay(capture,
+                ()->new WorkerClient(BINARY,metadata,unused->{},unused->{}));
+            assertTrue(replayer.verify(program,target.program(),record),"guest failure after last confirmed row");
+        });
+    }
+
+    @Test public void replaysTheFailureAfterTheLastCommittedInstruction() throws Exception {
+        var build=new ghidrarax.application.records.Recording.Build("0.1.0-dev","id","rev","12.2",1,1,
+            "rules","a".repeat(64));
+        var capture=new ghidrarax.infrastructure.records.Capture(build);
+        check(X86,"31c09f",List.of(),(program,target,guest,worker)->{
+            var initial=guest.image();
+            worker.prepare(initial);
+            var session=new Session(target,worker,guest);
+            assertThrows(IOException.class,()->session.execute("run",3,()->false));
+            var trace=worker.status();
+            assertEquals(1,trace.confirmed());
+            assertEquals("Stopped(UndefinedDependency)",trace.state());
+            var record=capture.recording("partial",program,target,initial,null,worker,trace);
+            var replayer=new ghidrarax.infrastructure.records.Replay(capture,
+                ()->new WorkerClient(BINARY,metadata,unused->{},unused->{}));
+            assertTrue(replayer.verify(program,target.program(),record),"replay must reproduce undefined dependency");
+            assertEquals(trace,worker.status());
+        });
+    }
+
     @Test public void recordsTheCompleteTraceAndChecksLoadedBytesBeforeReplay() throws Exception {
         var build=new ghidrarax.application.records.Recording.Build("0.1.0-dev","id","rev","12.2",1,1,
             "rules","a".repeat(64));
@@ -757,6 +923,11 @@ public final class InstructionTest {
             var initial=guest.image();
             var trace=new Session(target,worker,guest).execute("run",78,()->false);
             assertEquals(64,trace.steps().size());
+            var chosen=new Location(target.session(),trace.run(),1,target.program(),target.revision(),target.space(),PC);
+            var visible=worker.reviewWindow(trace,chosen);
+            var guard=new ghidrarax.application.execution.RunGuard(target);
+            assertTrue(guard.permits(true,visible,chosen),"outside current page");
+            assertEquals(trace,worker.status());
             var record=capture.recording("loop",program,target,initial,null,worker,trace);
             assertNotNull(record,"record beyond window");
             var otherBuild=new ghidrarax.application.records.Recording.Build("0.1.0-dev","different","rev",

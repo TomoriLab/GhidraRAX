@@ -30,6 +30,18 @@ public final class RunGuard {
         return owner && target.revision()==revision;
     }
 
+    public void publish(long revision,Runnable active,Runnable stale) {
+        if (target.revision()==revision) {
+            active.run();
+        } else {
+            stale.run();
+        }
+    }
+
+    public boolean permitsPage(boolean live,Snapshot shown,Snapshot latest,Location selection) {
+        return latest.run()==selection.run() && permits(live,shown,selection);
+    }
+
     public boolean permits(boolean live,Snapshot snapshot,Location location) {
         return live && location.session()==target.session() && location.run()==snapshot.run()
             && location.program().equals(target.program()) && location.revision()==target.revision()

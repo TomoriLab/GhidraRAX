@@ -16,14 +16,78 @@ mode = "series"
 "inspector.identifies_the_inspector_without_a_display" = "inspector-version"
 "ghidrarax.application.execution.SessionTest.storesOnlyConfirmedSteps" = "confirmed one step"
 
+"instructions.w_register_identity_uses_the_actual_port" = "arm-port"
+"arithmetic.requires_unicorn_sub_and_real_auxiliary_borrow" = "auxiliary-borrow"
+"evidence.branches_keep_the_last_writing_step_and_all_assumptions" = "branch-evidence"
+"sandbox.permissions_cover_the_entire_access_without_wrapping" = "read-only store"
+"ghidrarax.application.edit.ReviewTest.approvalBindsTheExactProgramEvidenceAndSelectedValues" = "approved subset"
+"paths.the_first_divergence_preserves_all_earlier_conditions" = "symbolic prefix"
+"elf.loads_only_the_matching_elf64_guest_and_zero_fills_bss" = "mapped ELF"
+"pages.all_steps_can_be_saved_without_moving_the_inspector_selection" = "archived window"
+"ghidrarax.infrastructure.records.LocalRecordsTest.fixedWidthWordsAreNeverRoundedAndSessionsNeverCollide" = "stored analysis"
+
 [[steps]]
+stage = "1a"
 marker = "crates/rax-core/Cargo.toml"
 modules = ["rax-core"]
+suites = ["bitwise", "values", "session", "ports"]
 
 [[steps]]
+stage = "1b"
 marker = "crates/rax-application/Cargo.toml"
-modules = ["rax-analysis","rax-application","rax-protocol","rax-worker","rax-ui"]
+modules = ["rax-analysis", "rax-application", "rax-protocol", "rax-worker", "rax-ui"]
+suites = ["trace", "execution", "transport", "worker", "inspector"]
 
 [[steps]]
+stage = "1b"
 marker = "extension/build.gradle"
 modules = ["extension"]
+suites = ["ghidrarax.application.execution.SessionTest"]
+
+[[steps]]
+stage = "2"
+marker = "crates/rax-core/tests/instructions.rs"
+modules = ["rax-core"]
+suites = ["instructions", "arithmetic"]
+
+[[steps]]
+stage = "3"
+marker = "crates/rax-analysis/tests/evidence.rs"
+modules = ["rax-analysis"]
+suites = ["evidence"]
+
+[[steps]]
+stage = "4"
+marker = "crates/rax-core/tests/sandbox.rs"
+modules = ["rax-core"]
+suites = ["sandbox"]
+
+[[steps]]
+stage = "5"
+marker = "extension/src/test/java/ghidrarax/application/edit/ReviewTest.java"
+modules = ["extension"]
+suites = ["ghidrarax.application.edit.ReviewTest"]
+
+[[steps]]
+stage = "6"
+marker = "crates/rax-analysis/tests/paths.rs"
+modules = ["rax-analysis"]
+suites = ["paths"]
+
+[[steps]]
+stage = "7"
+marker = "crates/rax-core/tests/elf.rs"
+modules = ["rax-core"]
+suites = ["elf"]
+
+[[steps]]
+stage = "8"
+marker = "crates/rax-worker/tests/pages.rs"
+modules = ["rax-worker"]
+suites = ["pages"]
+
+[[steps]]
+stage = "8"
+marker = "extension/src/test/java/ghidrarax/infrastructure/records/LocalRecordsTest.java"
+modules = ["extension"]
+suites = ["ghidrarax.infrastructure.records.LocalRecordsTest"]

@@ -63,7 +63,9 @@ def collect(work, identity):
         target = work / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, target)
-    shutil.copytree(ROOT / "licenses", work / "licenses")
+    shutil.copytree(ROOT / "licenses/unicorn", work / "licenses/unicorn")
+    shutil.copy2(ROOT / "THIRD_PARTY_NOTICES", work)
+    shutil.copy2(REPORTS / "cargo.txt", work / "licenses/cargo.txt")
     for dataset in ("x86", "process"):
         shutil.copytree(ROOT / "tests/fixtures" / dataset, work / "tests/fixtures" / dataset)
     pristine = work / "original"

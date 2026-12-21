@@ -126,3 +126,71 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(
                 self.accept(receipt, ident=dict(self.identity, build_id=probe["id"][3])), n <= 800
             )
+
+    def test_protected_rehearsal_binds_reviewer_attempt_and_download(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        from scripts.python.common import ROOT, CheckError
+
+        workflow = (ROOT / ".github/workflows/verify.yml").read_text()
+        self.assertIn("\n  desktop-acceptance:\n", workflow, "manual review job")
+        self.assertIn("environment: desktop-review", workflow)
+        self.assertNotIn("contents: write", workflow)
+        from scripts.python import acceptance
+
+        digest = sha256(self.archive).hexdigest()
+        build = "c4d507d9-eb68-4b15-accc-8ce4bd5501f6"
+        meta = {
+            "archive": {
+                "filename": "test.zip",
+                "sha256": digest,
+                "build": {"source_revision": "a" * 40, "build_id": build},
+            }
+        }
+        env = {
+            "GITHUB_RUN_ID": "4100",
+            "GITHUB_RUN_ATTEMPT": "7",
+            "GITHUB_SHA": "a" * 40,
+            "RAX_REVIEW_ENVIRONMENT": "739",
+            "RAX_REVIEWERS": "262,263",
+            "RAX_PLASMA_VERSION": "6.7.1",
+            "RAX_IME": "test-hangul",
+            "GITHUB_REPOSITORY": "demo/repo",
+        }
+        with TemporaryDirectory() as folder, patch.dict("os.environ", env):
+            archive = Path(folder) / "test.zip"
+            archive.write_bytes(self.archive)
+            identity = acceptance.identity(meta, "8607")
+            record = json.loads(acceptance.template(identity))
+            self.assertEqual(len(record["r"]), 4)
+            self.assertEqual({r[-1] for r in record["r"]}, {"000000"})
+            for row in record["r"]:
+                row[-1] = "111111"
+            approval = self.entry(record)
+            result = acceptance.verify(meta, "8607", archive, [approval])
+            self.assertEqual(result["reviewer"], 262)
+            self.assertEqual(result["identity"]["build_id"], build)
+            self.assertEqual(len(result["environments"]), 4)
+            for history in (
+                [],
+                [approval, approval],
+                [{**approval, "user": {"id": True}}],
+                [self.entry()],
+            ):
+                with self.assertRaises(CheckError):
+                    acceptance.verify(meta, "8607", archive, history)
+            for key in env:
+                if key == "GITHUB_REPOSITORY":
+                    continue
+                with patch.dict("os.environ", {key: ""}), self.assertRaises(CheckError):
+                    acceptance.verify(meta, "8607", archive, [approval])
+            with (
+                patch.dict("os.environ", {"GITHUB_RUN_ATTEMPT": "8"}),
+                self.assertRaises(CheckError),
+            ):
+                acceptance.verify(meta, "8607", archive, [approval])
+            archive.write_bytes(self.archive + b"replaced")
+            with self.assertRaises(CheckError):
+                acceptance.verify(meta, "8607", archive, [approval])

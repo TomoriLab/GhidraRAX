@@ -53,13 +53,15 @@ public final class Session {
         List<Step> pending = new ArrayList<>();
         long version = start.version();
         String stop = null;
+        boolean full=false;
         for (int i = 0; i < budget; i++) {
-            if (pending.size()==BATCH) {
+            if (full || pending.size()==BATCH) {
                 publish(pending,version,through,null,watches);
                 Snapshot checkpoint=worker.status();
                 version=checkpoint.version();
                 through=checkpoint.confirmed();
                 pending.clear();
+                full=false;
             }
             if (clock.getAsLong()-started>=TIME_LIMIT) {
                 stop="limit";
@@ -96,7 +98,7 @@ public final class Session {
                         break;
                     }
                     var effects=nativeGuest.effects();
-                    ((NativePort) worker).observed(observed,effects);
+                    full=((NativePort) worker).observed(observed,effects);
                     pause=watches.after(target.space(),observed,effects.touches());
                 } else {
                     worker.applied(observed);

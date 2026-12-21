@@ -9,6 +9,8 @@ pub struct Connection {
     pinned: Option<StepId>,
     files: rax_application::Staging,
     guest: Option<rax_application::GuestRun>,
+    title: String,
+    navigation: String,
 }
 
 impl Connection {
@@ -20,6 +22,8 @@ impl Connection {
             pinned: None,
             files: Default::default(),
             guest: None,
+            title: String::new(),
+            navigation: String::new(),
         })
     }
 
@@ -81,6 +85,8 @@ impl Connection {
             .collect();
         Packet::Snapshot {
             view: View {
+                title: String::new(),
+                navigation: String::new(),
                 process: None,
                 target: self.target.clone(),
                 run: current.run,
@@ -89,7 +95,7 @@ impl Connection {
                 reviewed_through: history.len() as u64,
                 version: current.version,
                 pc: Hex(current.pc),
-                pinned: self.pinned,
+                pinned: cursor,
                 notes,
                 steps,
             },
@@ -104,8 +110,39 @@ impl Connection {
         Ok(())
     }
 
+    fn describe(&self, mut response: Packet) -> Packet {
+        if let Packet::Snapshot { view } = &mut response {
+            view.title.clone_from(&self.title);
+            view.navigation.clone_from(&self.navigation);
+            if view.process.is_none() {
+                // The host pages through history independently of the Inspector's selection.
+                let focus = view.pinned.map_or(view.confirmed, |id| id.sequence);
+                view.pinned = self.pinned;
+                view.bound_cpu_history(focus);
+            }
+        }
+        response
+    }
+
     fn handle(&mut self, packet: Packet, inspector: bool) -> Outcome<Packet> {
         use Packet::*;
+        if let Describe {
+            session,
+            run,
+            title,
+            navigation,
+        } = packet
+        {
+            if (session, run) != (self.target.session, self.session.status().run) {
+                return Err(Rejection::Stale);
+            }
+            if title.len().max(navigation.len()) > 4096 {
+                return Err(Rejection::Invalid);
+            }
+            self.title = title;
+            self.navigation = navigation;
+            return Result::Ok(Ok);
+        }
         if let Page { id } = packet {
             let (run, confirmed) = self.guest.as_ref().map_or_else(
                 || {
@@ -242,7 +279,7 @@ impl Connection {
                 let step = self
                     .session
                     .decide(dto::key(key), sequence, dto::input(input)?)?;
-                return Result::Ok(Decision {
+                let decision = Decision {
                     key,
                     step: dto::encode_step(&step),
                     synthetic_reads: self
@@ -251,7 +288,14 @@ impl Connection {
                         .iter()
                         .map(|(address, size)| (Hex(*address), *size))
                         .collect(),
-                });
+                };
+                if !decision.fits_decision() {
+                    return self
+                        .session
+                        .abandon(dto::key(key), sequence)
+                        .and(Err(Rejection::Stopped(rax_application::Stop::Limit)));
+                }
+                return Result::Ok(decision);
             }
             Observed {
                 key,
@@ -333,6 +377,7 @@ impl Connection {
             Select { id } => {
                 self.session.lookup(dto::reference(id))?;
                 self.pinned = Some(id);
+                return Result::Ok(self.window(Some(id)));
             }
             Follow => self.pinned = None,
             Navigate { id } => {
@@ -373,11 +418,9 @@ impl Dispatcher {
             }
             self.active = Some(Connection::open(target, run)?);
         } else {
-            return self
-                .active
-                .as_mut()
-                .ok_or(Rejection::Stale)?
-                .handle(message, inspector);
+            let connection = self.active.as_mut().ok_or(Rejection::Stale)?;
+            let response = connection.handle(message, inspector)?;
+            return Ok(connection.describe(response));
         }
         self.status()
     }
@@ -385,7 +428,7 @@ impl Dispatcher {
     pub fn status(&self) -> Outcome<Packet> {
         self.active
             .as_ref()
-            .map(|connection| connection.snapshot(true))
+            .map(|connection| connection.describe(connection.snapshot(true)))
             .ok_or(Rejection::Stale)
     }
 }

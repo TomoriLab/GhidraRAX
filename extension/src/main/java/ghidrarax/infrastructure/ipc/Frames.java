@@ -37,7 +37,7 @@ public final class Frames {
         }
     }
 
-    public static void write(DataOutputStream output, JsonObject packet) throws IOException {
+    public static int write(DataOutputStream output, JsonObject packet) throws IOException {
         byte[] bytes = packet.toString().getBytes(StandardCharsets.UTF_8);
         if (bytes.length > MAX) {
             throw new IOException("Frame exceeds byte limit");
@@ -45,5 +45,6 @@ public final class Frames {
         output.writeInt(bytes.length);
         output.write(bytes);
         output.flush();
+        return bytes.length;
     }
 }

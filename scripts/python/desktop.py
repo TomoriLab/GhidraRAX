@@ -1,4 +1,4 @@
-"""Offline verifier for the desktop-review record. There is no deployment at stage 0."""
+"""Strict validation of the four desktop-review rows and the reviewed ZIP."""
 
 import json
 from hashlib import sha256

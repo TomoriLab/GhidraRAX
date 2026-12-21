@@ -6,7 +6,7 @@ import uuid
 import zipfile
 from pathlib import Path
 
-from . import ghidra, relink, version
+from . import ghidra, notices, relink, version
 from .common import REPORTS, ROOT, require, run, sha256, toml, write_json
 
 BACKENDS = ("X11", "Wayland")
@@ -38,7 +38,11 @@ def rust_env(metadata):
 def assemble(metadata, native, *, tests=False, agent=None, process_env=None):
     manifest = REPORTS / "build-info.json"
     write_json(manifest, metadata)
-    env = {"RAX_BUILD_INFO": str(manifest), "RAX_NATIVE_DIR": str(native)}
+    env = {
+        "RAX_BUILD_INFO": str(manifest),
+        "RAX_NATIVE_DIR": str(native),
+        "RAX_CARGO_NOTICES": str(notices.render()),
+    }
     if agent:
         env["RAX_JAVA_AGENT"] = agent
     tasks = ["clean", "compileTestJava"]

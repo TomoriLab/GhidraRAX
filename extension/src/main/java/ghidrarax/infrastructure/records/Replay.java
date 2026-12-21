@@ -22,6 +22,9 @@ public record Replay(Capture capture,TrialRunner.Factory factory) {
         var target=new Target(Math.incrementExact(origin.session()),instance,program.getModificationNumber(),
             origin.language(),origin.space(),origin.start(),origin.end());
         int count=Math.toIntExact(source.trace().confirmed());
+        // A failed instruction has no row. Reaching the confirmed prefix alone leaves
+        // the worker paused and cannot reproduce the original stopping condition.
+        int budget=source.trace().state().startsWith("Stopped(")?count+1:count;
         try (var worker=factory.connect()) {
             worker.open(target);
             Snapshot state;
@@ -29,14 +32,18 @@ public record Replay(Capture capture,TrialRunner.Factory factory) {
                 var image=source.initial();
                 worker.prepare(image);
                 var guest=new PcodeGuest(program,target,image);
-                state=new Session(target,worker,guest).execute("run",count,()->false);
+                try {
+                    state=new Session(target,worker,guest).execute("run",budget,()->false);
+                } catch (IOException stopped) {
+                    state=worker.status();
+                }
             } else {
                 var settings=source.linux();
                 var entries=settings.tree(program.getMemory().getAllFileBytes().size());
                 state=new GuestUpload().load(worker,program,settings,entries).snapshot();
-                while (state.confirmed()<count) {
-                    state=worker.advance((int)Math.min(count-state.confirmed(),10_000)).snapshot();
-                }
+                do {
+                    state=worker.advance((int)Math.min(budget-state.confirmed(),10_000)).snapshot();
+                } while (state.confirmed()<budget && state.state().equals("Paused"));
             }
             var actual=capture.recording("Replay",program,target,source.initial(),source.linux(),worker,state);
             return source.sameRun(actual);

@@ -28,6 +28,45 @@ public final class WorkerFailureTest {
         {"op":"receipt","key":%s,"first":1,"last":2,"version":1}
         """.formatted(KEY);
 
+    @Test public void staleOrLostReviewRepliesCannotMoveTheSelection() throws Exception {
+        var visible=new Snapshot(71,87,3,"Paused",32,List.of());
+        var request=new Location(1,71,1,"program",1,"ram",32);
+        var error="{\"op\":\"error\",\"reason\":\"Stale\"}";
+        try (var client=new Peer(HELLO,error,error,"{\"op\":\"ok\"}").start()) {
+            assertSame(visible,client.reviewWindow(visible,request));
+            assertFalse(client.feedback("Program",71,12,false));
+            assertFalse(client.feedback("Program",0,12,false));
+            assertTrue(client.feedback("Program",0,12,true));
+        }
+    }
+
+    private String chunk(int offset,String hex) {
+        return """
+            {"op":"console_chunk","slice":{"id":{"session":0,"run":0,"sequence":3},
+            "stream":"stdout","offset":%d},"bytes":"%s"}
+            """.formatted(offset,hex);
+    }
+
+    @Test public void consoleEvidenceRejectsStaleTruncatedAndReorderedBlocks() throws Exception {
+        var snapshot=new Snapshot(0,3,3,"Paused",32,List.of());
+        try (var host=new Peer(HELLO,"{\"op\":\"snapshot\",\"view\":{\"version\":2}}").start()) {
+            assertThrows(IOException.class,()->host.processEvidence(snapshot));
+        }
+        for (String block:List.of(chunk(1,"ff"),chunk(0,""))) {
+            try (var host=new Peer(HELLO,block).start()) {
+                assertThrows(IOException.class,()->host.consoleDigest("stdout",3,1));
+            }
+        }
+        var raw=new byte[65537];
+        raw[0]=(byte)0xff;
+        raw[65536]=(byte)0x80;
+        String first=java.util.HexFormat.of().formatHex(raw,0,65536);
+        try (var host=new Peer(HELLO,chunk(0,first),chunk(65536,"80")).start()) {
+            var digest=java.security.MessageDigest.getInstance("SHA-256");
+            assertEquals(java.util.HexFormat.of().formatHex(digest.digest(raw)),host.consoleDigest("stdout",3,65537));
+        }
+    }
+
     @Test public void archivingRejectsForeignOrMissingRows() throws Exception {
         String snapshot="""
             {"op":"snapshot","view":{"run":5,"version":8,"confirmed":1,"pc":"0x0000000000000000",

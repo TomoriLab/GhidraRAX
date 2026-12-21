@@ -42,6 +42,9 @@ import ghidrarax.application.execution.Inputs;
 import ghidrarax.application.execution.Model.Cell;
 import java.util.List;
 import ghidrarax.infrastructure.guest.PcodeGuest;
+import ghidrarax.infrastructure.guest.Highlights;
+import ghidra.app.services.MarkerService;
+import java.util.Optional;
 import ghidrarax.infrastructure.ipc.WorkerClient;
 import ghidrarax.presentation.execution.RunPanel;
 import java.io.IOException;
@@ -63,7 +66,9 @@ import ghidra.framework.plugintool.util.PluginStatus;
     category = PluginCategoryNames.ANALYSIS, shortDescription = "GhidraRAX",
     description = "Review execution of a selected instruction range and navigate its history.")
 public final class GhidraRAXPlugin extends ProgramPlugin {
-    private final RunPanel panel = new RunPanel(this::dispatch);
+    private Optional<Highlights> markers=Optional.empty();
+    private final RunPanel panel = new RunPanel(this::dispatch,this::reviewed);
+    private final ghidra.framework.model.DomainObjectListener edits=event->programEdited();
     private final ExecutorService tasks = Executors.newSingleThreadExecutor(
         Thread.ofVirtual().name("GhidraRAX host").factory());
     private final JTabbedPane tabs = new JTabbedPane();
@@ -84,7 +89,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
     private volatile Binding active;
     private long generation;
 
-    public GhidraRAXPlugin(PluginTool tool) {
+    public GhidraRAXPlugin(PluginTool tool) throws IOException,java.security.GeneralSecurityException {
         super(tool);
         processes=new LinuxSessions(tasks,()->instance,
             (program,address)->tool.getService(GoToService.class).goTo(address,program));
@@ -97,6 +102,8 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         tabs.addTab("Paths",paths);
         tabs.addTab("Linux",processes.panel);
         tabs.addTab("Records",archive.panel);
+        var build=new ghidrarax.infrastructure.records.LocalRecords(home()).build(home());
+        tabs.addTab("About",new ghidrarax.presentation.about.AboutPanel(build));
         provider = new ComponentProviderAdapter(tool,"GhidraRAX",getName()) {
             {
                 setDefaultWindowPosition(WindowPosition.BOTTOM);
@@ -149,7 +156,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         provider.setVisible(true);
         tabs.setSelectedComponent(panel);
         try {
-            open(context.getProgram(),factory.get(),null,new Setup("","","","",cpu.form().userMode()));
+            open(context.getProgram(),factory.get().validate(context.getProgram()),null,new Setup("","","","",cpu.form().userMode()));
         } catch (IllegalArgumentException failure) {
             status(failure.getMessage());
         }
@@ -174,7 +181,20 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         tasks.execute(()->binding.execute("open",List.of(),form,0,fork));
     }
 
+    private void reviewed(long offset) {
+        markers.ifPresent(marks->marks.selected(offset));
+    }
+
+    private void removeMarkers() {
+        markers.ifPresent(Highlights::close);
+        markers=Optional.empty();
+    }
+
     private void select(Binding binding) {
+        removeMarkers();
+        markers=Optional.ofNullable(tool.getService(MarkerService.class))
+            .map(service->new Highlights(service,binding.program,binding.target.space(),
+                panel.pcColor(),panel.selectionColor()));
         query.cancel();
         jobs.reset();
         followed=null;
@@ -189,6 +209,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
     }
 
     private void closeSession(Binding binding) {
+        removeMarkers();
         sessions.remove(binding.target.session());
         binding.guard.cancel();
         active=null;
@@ -228,6 +249,9 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
                 .getAddress(location.pc());
             review(selected.program,address,()->Review.observed(selected.target,selected.last,
                 location,selected.current()));
+        } else if (command.equals("copy")) {
+            panel.getToolkit().getSystemClipboard().setContents(
+                new java.awt.datatransfer.StringSelection(panel.copyText()),null);
         } else if (command.equals("listing")) {
             selected.navigate(panel.selected(selected.target));
         } else if (command.equals("cancel")) {
@@ -266,6 +290,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
     }
 
     private void invalidateRuns() {
+        removeMarkers();
         query.cancel();
         jobs.reset();
         followed=null;
@@ -366,9 +391,28 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         }
     }
 
-    @Override protected void programDeactivated(Program program) { detach(); }
+    private void programEdited() {
+        var binding=active;
+        if (binding!=null && !binding.current()) {
+            binding.guard.cancel();
+            removeMarkers();
+            jobs.reset();
+            query.cancel();
+            status("Program changed. Select the range again.");
+        }
+    }
+
+    @Override protected void programActivated(Program program) {
+        program.addListener(edits);
+    }
+
+    @Override protected void programDeactivated(Program program) {
+        program.removeListener(edits);
+        detach();
+    }
 
     @Override public void dispose() {
+        Optional.ofNullable(currentProgram).ifPresent(program->program.removeListener(edits));
         detach();
         tasks.shutdown();
         actions.forEach(tool::removeAction);
@@ -389,6 +433,8 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         private Watches watches;
         private volatile Setup form;
         private String registers="";
+        private long elapsed;
+        private long selected;
 
         Binding(Program program,Target target,Scope scope,Setup form) {
             this.form=form;
@@ -414,12 +460,16 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
             worker = connect(this::navigate,
                 backend -> update(() -> panel.status("Inspector " + backend)));
             last = worker.open(target);
+            var body=new ghidra.program.model.address.AddressSet(scope.start(),scope.end().previous());
+            selected=java.util.stream.StreamSupport.stream(
+                program.getListing().getInstructions(body,true).spliterator(),false).limit(100_001).count();
         }
 
         void configure(CpuImage image,Setup settings) throws IOException {
             var rules=settings.monitor(target.space());
             var next=new PcodeGuest(program,target,image);
             last=worker.prepare(image);
+            worker.describe(program.getName()+" / "+scope.title(),"");
             guest=next;
             form=settings;
             watches=rules;
@@ -428,9 +478,15 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
 
         void advance(String command) throws IOException {
             guard.start();
+            long started=System.nanoTime();
             try {
                 last=session.execute(command,100_000,()->guard.stopped(current()),watches);
+            } catch (IOException failure) {
+                last=worker.status();
+                display(last.state(),"");
+                throw failure;
             } finally {
+                elapsed=System.nanoTime()-started;
                 guard.finish();
             }
         }
@@ -455,13 +511,20 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
             Snapshot snapshot=last;
             var image=guest.image();
             var events=watches.hits();
-            update(()->{
+            var initial=guest.entryState();
+            long duration=elapsed;
+            String title=program.getName()+"   ·   "+scope.title();
+            long mapped=image.regions().stream().mapToLong(CpuImage.Region::size).sum();
+            update(()->guard.publish(program.getModificationNumber(),()->{
+                markers.ifPresent(marks->{marks.reset();marks.current(snapshot.pc());});
+                panel.summary(title,target,initial.cells(),image.cells(),duration,mapped,image.limit(),
+                    selected);
                 panel.showRun(snapshot);
                 paths.clear();
                 function.overlay(target.revision(),target.space(),snapshot.steps());
                 cpu.list(List.copyOf(sessions.keySet()),target.session(),checkpoints.ids(target));
                 cpu.show(message,image,events,extra);
-            });
+            },GhidraRAXPlugin.this::programEdited));
         }
 
         void execute(String command,List<Cell> seeds,Setup settings,long point,CpuImage fork) {
@@ -537,13 +600,18 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         }
 
         void navigate(Location location) {
-            update(() -> {
-                if (!guard.permits(current(),last,location)) {
-                    panel.status("Stale execution. Navigation blocked.");
-                    return;
-                }
-                var space = program.getAddressFactory().getAddressSpace(location.space());
-                tool.getService(GoToService.class).goTo(space.getAddress(location.pc()),program);
+            tasks.execute(()->{
+                var page=worker.reviewWindow(last,location);
+                update(()->{
+                    if (!guard.permitsPage(current(),page,last,location)) {
+                        panel.status("Stale execution. Navigation blocked.");
+                        return;
+                    }
+                    var space=program.getAddressFactory().getAddressSpace(location.space());
+                    boolean moved=tool.getService(GoToService.class).goTo(space.getAddress(location.pc()),program);
+                    String title=program.getName()+" / "+scope.title();
+                    tasks.execute(()->worker.feedback(title,location.run(),location.pc(),moved));
+                });
             });
         }
 

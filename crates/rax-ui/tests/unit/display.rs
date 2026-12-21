@@ -98,3 +98,74 @@ fn process_review_includes_the_module_and_selected_call() {
         assert!(label.contains("000000000000100C"));
     }
 }
+
+#[test]
+fn copy_includes_mask_source_and_only_the_reads_used_by_the_step() {
+    let v = |name: &str| Cell {
+        name: name.into(),
+        version: 0,
+        value: Value {
+            width: 8,
+            bits: Hex(4),
+            known: Hex(15),
+            unknown: vec![Range {
+                start: 4,
+                length: 4,
+                reason: Reason::ArchUndefined,
+            }],
+        },
+    };
+    let step = Step {
+        sequence: 4,
+        input: Input {
+            pc: Hex(0x8000000000000000),
+            code: vec![0x74, 4],
+            reads: vec![v("ZF"), v("other")],
+        },
+        change: Change {
+            rule: "jz".into(),
+            route: Route::Ghidra,
+            next_pc: Hex(0x8000000000000006),
+            writes: vec![v("out")],
+        },
+    };
+    let note = rax_protocol::Note {
+        sequence: 4,
+        condition: Some("ZF".into()),
+        producer: Some(3),
+        taken: Some(true),
+        assumptions: vec!["RAX (manual)".into()],
+        visits: 1,
+        reads: vec!["ZF".into()],
+    };
+    let text = step_text(&step, &[note]);
+    for part in [
+        "0x8000000000000000",
+        "74 04",
+        "ZF",
+        "0x000000000000000F",
+        "out",
+        "ArchUndefined",
+        "manual",
+        "#3",
+    ] {
+        assert!(text.contains(part), "step evidence");
+    }
+    assert!(!text.contains("other"));
+    let independent = rax_protocol::Note {
+        sequence: 4,
+        producer: None,
+        condition: None,
+        taken: None,
+        assumptions: Vec::new(),
+        visits: 1,
+        reads: Vec::new(),
+    };
+    assert!(!step_text(&step, &[independent]).contains("Source"));
+    let unverified = step_text(&step, &[]);
+    assert!(!unverified.contains("Read"));
+    for color in [BG, PANEL, TEXT, DIM, BLUE, ORANGE, GREEN, PURPLE, 0x303e53] {
+        assert_eq!(tone(false, color), color);
+        assert_ne!(tone(true, color), color);
+    }
+}

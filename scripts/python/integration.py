@@ -130,6 +130,7 @@ def seed(call):
 def desktop(folder, backend, extra=None):
     with screen(backend) as env, session(folder, env | (extra or {}), backend) as (worker, call):
         id = seed(call)
+        call("describe", session=1, run=16, title="synthetic function", navigation="Listing ready")
         selection = call("select", "snapshot", id=id)["view"]
         require(selection["confirmed"] == 2 and selection["pinned"] == id, "incorrect pinned row")
         for attempt in range(2):
@@ -156,6 +157,16 @@ def desktop(folder, backend, extra=None):
                 )
                 call("follow", "snapshot")
                 time.sleep(0.25)
+                if backend == "X11":
+                    target = run(
+                        ["xdotool", "search", "--onlyvisible", "--name", "^GhidraRAX Inspector$"],
+                        env=env,
+                    ).splitlines()[0]
+                    run(["xdotool", "windowfocus", "--sync", target, "key", "c"], env=env)
+                    require(
+                        call("status", "snapshot")["view"]["confirmed"] == 0,
+                        "empty copy changed the run",
+                    )
             call("close")
             require(not children(worker), "child leaked on window close")
             print(f"{backend} frame {attempt + 1}, selected 1, confirmed 2")
@@ -200,6 +211,14 @@ def interact(worker, call, env, id):
 
     x("key", "Down")
     wait_at(2)
+    x("key", "Home")
+    wait_at(1)
+    x("key", "Page_Down")
+    wait_at(2)
+    x("key", "Page_Up")
+    wait_at(1)
+    x("key", "Down")
+    wait_at(2)
     x("key", "Up")
     wait_at(1)
     x("key", "Return")
@@ -224,6 +243,39 @@ def interact(worker, call, env, id):
     x("mousemove", "--window", handle, "832", "584", "click", "1")
     wait_at(None)
     x("key", "a")
+
+    def clipboard(needle):
+        until = time.monotonic() + 4
+        while time.monotonic() < until:
+            time.sleep(0.08)
+            data = run(["xclip", "-selection", "clipboard", "-out"], env=env, timeout=4)
+            if needle in data:
+                return data
+        raise CheckError("Inspector clipboard did not update")
+
+    x("key", "c")
+    require("Read" in clipboard("mask"), "step copy omitted the read set")
+    x("key", "i")
+    info = clipboard("build_id")
+    require(
+        "synthetic" not in info
+        and "401000" not in info
+        and json.loads(info)["ghidra_version"] == "12.2",
+        "unexpected diagnostic data",
+    )
+    x("mousemove", "--window", handle, "836", "348", "click", "1")
+    clipboard("mask")
+    x("mousemove", "--window", handle, "733", "30", "click", "1")
+    clipboard("build_id")
+    x("key", "Tab")
+    x("key", "t")
+    x("windowmove", "--sync", handle, "10", "20")
+    x("windowsize", "--sync", handle, "1280", "660")
+    time.sleep(0.35)
+    x("key", "Tab")
+    time.sleep(0.12)
+    x("windowsize", "--sync", handle, "720", "570")
+    time.sleep(0.16)
     call("select", "snapshot", id=id)
     wait_at(1)
     x("key", "Escape")
@@ -320,6 +372,10 @@ def branch_evidence(folder, env):
         time.sleep(0.2)
         if env.get("RAX_TEST_CAPTURE"):
             run(["import", "-window", window, env["RAX_TEST_CAPTURE"]], env=env)
+        run(["xdotool", "key", "c"], env=env)
+        time.sleep(0.15)
+        copied = run(["xclip", "-selection", "clipboard", "-out"], env=env, timeout=4)
+        require("Source #1" in copied and "RDI (manual)" in copied, "missing clipboard provenance")
         run(["xdotool", "key", "p"], env=env)
         time.sleep(0.15)
         require(call("status", "snapshot")["view"]["pinned"] == id, "producer not selected")

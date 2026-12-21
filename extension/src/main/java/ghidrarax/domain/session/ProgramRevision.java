@@ -8,7 +8,7 @@ public record ProgramRevision(String program, long revision, String language, St
             throw new IllegalArgumentException("Empty program, space or selection");
         }
         if (!language.equals("x86:LE:64:default") && !language.equals("AARCH64:LE:64:v8A")) {
-            throw new IllegalArgumentException("Unsupported language " + language);
+            throw new IllegalArgumentException("Unsupported language "+language+". Select x86-64 or AArch64 LE.");
         }
     }
 

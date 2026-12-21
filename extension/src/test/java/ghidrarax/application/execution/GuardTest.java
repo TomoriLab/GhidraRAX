@@ -27,6 +27,21 @@ public final class GuardTest {
 
     private final RunGuard guard = new RunGuard(new Target(2,"A",4,"x86:LE:64:default","ram",10,20));
 
+    @Test public void rejectsResultsThatArriveAfterAnEditOrAnotherRun() {
+        var displayed=new java.util.ArrayList<Boolean>();
+        for (long revision:List.of(4L,5L)) {
+            guard.publish(revision,()->displayed.add(true),()->displayed.add(false));
+        }
+        assertEquals(List.of(true,false),displayed);
+        var step=new Step(1,new Input(16,List.of(1),List.of()),new Change(17,"fixture","x",List.of()));
+        var shown=new Snapshot(1,1,2,"Paused",17,List.of(step));
+        var fresh=new Snapshot(2,0,3,"Ready",10,List.of());
+        var requested=new Location(2,1,1,"A",4,"ram",16);
+        assertTrue(guard.permitsPage(true,shown,shown,requested));
+        assertFalse(guard.permitsPage(true,shown,fresh,requested));
+        assertFalse(guard.permitsPage(false,shown,shown,requested));
+    }
+
     @Test public void cancelOnlyTheActiveExecution() {
         guard.cancel();
         assertFalse(guard.stopped(true));

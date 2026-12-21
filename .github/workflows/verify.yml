@@ -23,6 +23,10 @@ env:
   BASE_SHA: ${{ inputs.base }}
   PR_HEAD_SHA: ${{ inputs.head }}
   CHECK_EVENT: ${{ inputs.event }}
+  RAX_REVIEW_ENVIRONMENT: ${{ vars.RAX_REVIEW_ENVIRONMENT }}
+  RAX_REVIEWERS: ${{ vars.RAX_REVIEWERS }}
+  RAX_PLASMA_VERSION: ${{ vars.RAX_PLASMA_VERSION }}
+  RAX_IME: ${{ vars.RAX_IME }}
 
 jobs:
   preflight:
@@ -294,7 +298,7 @@ jobs:
       - name: Install native build and display tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwayland-dev libvulkan-dev libfontconfig-dev libssl-dev xvfb xdotool weston mesa-vulkan-drivers fonts-dejavu-core fonts-noto-cjk
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwayland-dev libvulkan-dev libfontconfig-dev libssl-dev xvfb xdotool xclip weston mesa-vulkan-drivers fonts-dejavu-core fonts-noto-cjk
       - run: ./scripts/sh/bootstrap.sh coverage
       - name: Run coverage
         id: check
@@ -403,7 +407,7 @@ jobs:
       - name: Install native build and display tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwayland-dev libvulkan-dev libfontconfig-dev libssl-dev xvfb xdotool weston mesa-vulkan-drivers fonts-dejavu-core fonts-noto-cjk
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwayland-dev libvulkan-dev libfontconfig-dev libssl-dev xvfb xdotool xclip weston mesa-vulkan-drivers fonts-dejavu-core fonts-noto-cjk
       - run: ./scripts/sh/bootstrap.sh integration
       - name: Run integration
         id: check
@@ -450,7 +454,7 @@ jobs:
       - name: Install native build and display tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwayland-dev libvulkan-dev libfontconfig-dev libssl-dev xvfb xdotool weston mesa-vulkan-drivers fonts-dejavu-core fonts-noto-cjk
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwayland-dev libvulkan-dev libfontconfig-dev libssl-dev xvfb xdotool xclip weston mesa-vulkan-drivers fonts-dejavu-core fonts-noto-cjk
       - run: ./scripts/sh/bootstrap.sh package-smoke
       - name: Run package-smoke
         id: check
@@ -474,6 +478,13 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - name: Prepare the exact desktop review form
+        if: ${{ inputs.event == 'workflow_dispatch' || inputs.event == 'tag' }}
+        env:
+          ZIP_ID: ${{ steps.archive.outputs.artifact-id }}
+          ZIP_URL: ${{ steps.archive.outputs.artifact-url }}
+          PACKAGE_RECEIPT: ${{ steps.check.outputs.receipt }}
+        run: uv run --locked --no-build python -B -m scripts.python.acceptance template
       - name: Save diagnostics
         if: ${{ always() && steps.check.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -486,12 +497,57 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  desktop-acceptance:
+    name: desktop-acceptance
+    needs: package-smoke
+    if: ${{ (inputs.event == 'workflow_dispatch' || inputs.event == 'tag') && needs.package-smoke.result == 'success' }}
+    environment: desktop-review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      receipt: ${{ steps.check.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+          python-version: '3.15.2'
+      - run: uv sync --locked --no-build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package-smoke.outputs.artifact_id }}
+          path: .ci-results/download
+      - name: Read the review for this attempt and verify the downloaded ZIP
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP_ID: ${{ needs.package-smoke.outputs.artifact_id }}
+          PACKAGE_RECEIPT: ${{ needs.package-smoke.outputs.receipt }}
+        run: ./scripts/sh/verify.sh desktop-acceptance --github --event "$CHECK_EVENT" --base "$BASE_SHA" --ref "$GITHUB_REF"
+      - name: Save validated desktop evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .ci-results/desktop-*.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
   quality-gate:
     name: quality-gate
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     if: ${{ always() }}
-    needs: [preflight, architecture, license-check, lint, verification-tests, semantic-checks, rust-tests, java-tests, integration, coverage, red-proof, package-smoke]
+    needs: [preflight, architecture, license-check, lint, verification-tests, semantic-checks, rust-tests, java-tests, integration, coverage, red-proof, package-smoke, desktop-acceptance]
     env:
       STAGE_NEEDS: ${{ toJSON(needs) }}
     steps:
@@ -514,6 +570,8 @@ jobs:
           path: .ci-results/download
       - name: Run quality-gate
         id: check
+        env:
+          GH_TOKEN: ${{ (inputs.event == 'workflow_dispatch' || inputs.event == 'tag') && github.token || '' }}
         run: ./scripts/sh/verify.sh quality-gate --github --event "$CHECK_EVENT" --base "$BASE_SHA" --ref "$GITHUB_REF"
       - name: Save diagnostics
         if: ${{ always() && steps.check.outcome != 'skipped' }}

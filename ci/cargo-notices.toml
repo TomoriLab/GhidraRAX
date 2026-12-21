@@ -1,0 +1,161 @@
+# Cargo archives without standalone notices. Each reference is bound to Cargo.lock.
+# Additional notices are copied from the commit recorded in the published archive.
+
+[packages.accesskit]
+version = "0.24.1"
+revision = "a55d3e1a18bb9ef0e4bccc9083fb13c3e0ad8969"
+basis = "upstream"
+files = [
+    "accesskit-LICENSE-APACHE.txt",
+    "accesskit-LICENSE-MIT.txt",
+    "accesskit-LICENSE.chromium.txt",
+]
+
+[packages.accesskit_atspi_common]
+version = "0.19.1"
+revision = "c88605b96d04431f9c3c792464a0f2f253480e94"
+basis = "upstream"
+files = [
+    "accesskit-LICENSE-APACHE.txt",
+    "accesskit-LICENSE-MIT.txt",
+    "accesskit-LICENSE.chromium.txt",
+]
+
+[packages.accesskit_consumer]
+version = "0.38.0"
+revision = "c88605b96d04431f9c3c792464a0f2f253480e94"
+basis = "upstream"
+files = [
+    "accesskit-LICENSE-APACHE.txt",
+    "accesskit-LICENSE-MIT.txt",
+    "accesskit-LICENSE.chromium.txt",
+]
+
+[packages.accesskit_unix]
+version = "0.22.1"
+revision = "c88605b96d04431f9c3c792464a0f2f253480e94"
+basis = "upstream"
+files = [
+    "accesskit-LICENSE-APACHE.txt",
+    "accesskit-LICENSE-MIT.txt",
+    "accesskit-LICENSE.chromium.txt",
+]
+
+[packages.harfrust]
+version = "0.5.2"
+revision = "efdae3142ab76a2f1524d72cff9e3dfdc5afd7ca"
+basis = "upstream"
+files = [
+    "harfrust-LICENSE.txt",
+]
+
+[packages.lyon_geom]
+version = "1.0.20"
+revision = "db98d26a1a90076a7a894262dcb51117eef643c8"
+basis = "upstream"
+files = [
+    "lyon-LICENSE-APACHE.txt",
+    "lyon-LICENSE-MIT.txt",
+]
+
+[packages.lyon_path]
+version = "1.0.19"
+revision = "56219c95c658d4f39de7b190d98e57d5773ba241"
+basis = "upstream"
+files = [
+    "lyon-LICENSE-APACHE.txt",
+    "lyon-LICENSE-MIT.txt",
+]
+
+[packages.pathfinder_geometry]
+version = "0.5.1"
+revision = "a5e98fac00f433fe2ff4b2135383d82491b8bfc5"
+basis = "source-header"
+
+[packages.pathfinder_simd]
+version = "0.5.7"
+revision = "c1baff34ca00e0fa77d9f5ca015dbbdc0b5268c0"
+basis = "upstream"
+files = [
+    "pathfinder-LICENSE-APACHE.txt",
+    "pathfinder-LICENSE-MIT.txt",
+]
+
+[packages.profiling]
+version = "1.0.18"
+revision = "8271551172eb6fa4cba47369aedd93790c623df9"
+basis = "upstream"
+files = [
+    "profiling-LICENSE-APACHE.txt",
+    "profiling-LICENSE-MIT.txt",
+]
+
+[packages.profiling-procmacros]
+version = "1.0.18"
+revision = "8271551172eb6fa4cba47369aedd93790c623df9"
+basis = "upstream"
+files = [
+    "profiling-LICENSE-APACHE.txt",
+    "profiling-LICENSE-MIT.txt",
+]
+
+[packages.seahash]
+version = "4.1.0"
+revision = "94b632aeac099031c373599313d5b5f0acbbaec0"
+basis = "manifest-only"
+
+[packages.spirv]
+version = "0.4.0+sdk-1.4.341.0"
+revision = "8afc3d0ac8e158128cd1410bb2e4b4c26ab11bb4"
+basis = "upstream"
+files = [
+    "rspirv-LICENSE.txt",
+]
+
+[packages.svg_fmt]
+version = "0.4.5"
+revision = "93f414cd572b5c2781df93dbdc068ed13443d05a"
+basis = "upstream"
+files = [
+    "rust_debug-LICENSE.txt",
+]
+
+[packages.taffy]
+version = "0.16.1"
+revision = "d0ab9cf7344d702d2d24774d31e5237bde989c14"
+basis = "upstream"
+files = [
+    "taffy-LICENSE.txt",
+]
+
+[packages.zed-xim-ctext]
+version = "0.3.0"
+revision = "79288e8e39c58620da46eb2be632b304e81b05bb"
+basis = "upstream"
+files = [
+    "xim-rs-LICENSE.txt",
+]
+
+[packages.zed-xim-parser]
+version = "0.3.0"
+revision = "79288e8e39c58620da46eb2be632b304e81b05bb"
+basis = "upstream"
+files = [
+    "xim-rs-LICENSE.txt",
+]
+
+[checksums]
+"accesskit-LICENSE-APACHE.txt" = "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+"accesskit-LICENSE-MIT.txt" = "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+"accesskit-LICENSE.chromium.txt" = "845022e0c1db1abb41a6ba4cd3c4b674ec290f3359d9d3c78ae558d4c0ed9308"
+"harfrust-LICENSE.txt" = "3a7c3f0b887abb7c638faf022d29257418458614c6724b120ceeffb279f9c7d2"
+"lyon-LICENSE-APACHE.txt" = "216486f29671a4262efe32af6d84a75bef398127f8c5f369b5c8305983887a06"
+"lyon-LICENSE-MIT.txt" = "80f275e90d799911ed3830a7f242a2ef5a4ade2092fe0aa07bfb2d2cf2f2b95e"
+"pathfinder-LICENSE-APACHE.txt" = "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+"pathfinder-LICENSE-MIT.txt" = "0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720"
+"profiling-LICENSE-APACHE.txt" = "10d30a673cd5e9349bdc02aeb48f14b3386d27d0da32df8f0a555d4aa16aa551"
+"profiling-LICENSE-MIT.txt" = "c8167fdeeed46d3f244d3f85c5bf998ce889343691c32be2c61a8bc4b5c08333"
+"rspirv-LICENSE.txt" = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+"rust_debug-LICENSE.txt" = "7e98bed7f100747aaae7d82ab94fbe6b76fd6b84b09a3aaa413bff8196d0fbb1"
+"taffy-LICENSE.txt" = "f97daf1a0124413dccf399a4e6626b4b74acd05282f80b6d64ac82225650b77a"
+"xim-rs-LICENSE.txt" = "efa1224931b98468f5005f77285457f8d2eab0a77a15941aa10abbab1ae9a74e"

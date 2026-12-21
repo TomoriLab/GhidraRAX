@@ -120,6 +120,16 @@ public final class LocalRecordsTest {
         var different=new Step(1,new Input(PC,List.of(0x90),List.of()),
             new Change(PC+2,"ghidra","nop",List.of(Cell.constant("ram@0000000070000000",32,7))));
         var changed=new Snapshot(8,1,3,"Paused",PC+2,List.of(different),item.notes());
+        var differentEvidence=new Recording(TWO,"copy",2,BUILD,SUBJECT,TARGET,a.initial(),null,
+            item,a.evidence(),a.contexts(),"different output",a.function());
+        assertFalse(a.sameRun(differentEvidence),"recorded output must match");
+        var otherRange=new Target(77,"reopened",61,X86,"ram",PC,PC+4);
+        var changedScope=new Recording(TWO,"copy",2,BUILD,SUBJECT,otherRange,a.initial(),null,
+            item,a.evidence(),a.contexts(),a.findings(),a.function());
+        assertFalse(a.sameRun(changedScope),"selected scope must match");
+        var differentStart=new Target(77,"reopened",61,X86,"ram",PC-1,PC+16);
+        assertFalse(a.sameRun(new Recording(TWO,"copy",2,BUILD,SUBJECT,differentStart,a.initial(),null,
+            item,a.evidence(),a.contexts(),a.findings(),a.function())));
         var wrong=copy(a,changed);
         assertTrue(new Reports().compare(a,wrong).contains("First different step #1"));
         assertTrue(new Reports().compare(a,wrong).contains("ram@"));
@@ -131,12 +141,12 @@ public final class LocalRecordsTest {
         }
         var linux=new ghidrarax.application.process.GuestOptions("0 /app","","","",9);
         for (var altered:List.of(
-            new Recording(ONE,"copy",2,BUILD,SUBJECT,TARGET,null,linux,item,a.evidence(),a.contexts(),"",null),
-            new Recording(ONE,"copy",2,BUILD,SUBJECT,TARGET,a.initial(),linux,item,a.evidence(),a.contexts(),"",null),
-            new Recording(ONE,"copy",2,BUILD,SUBJECT,TARGET,a.initial(),null,item,List.of(),a.contexts(),"",null),
-            new Recording(ONE,"copy",2,BUILD,SUBJECT,TARGET,a.initial(),null,item,a.evidence(),List.of(),"",null),
+            new Recording(ONE,"copy",2,BUILD,SUBJECT,TARGET,null,linux,item,a.evidence(),a.contexts(),a.findings(),null),
+            new Recording(ONE,"copy",2,BUILD,SUBJECT,TARGET,a.initial(),linux,item,a.evidence(),a.contexts(),a.findings(),null),
+            new Recording(ONE,"copy",2,BUILD,SUBJECT,TARGET,a.initial(),null,item,List.of(),a.contexts(),a.findings(),null),
+            new Recording(ONE,"copy",2,BUILD,SUBJECT,TARGET,a.initial(),null,item,a.evidence(),List.of(),a.findings(),null),
             new Recording(ONE,"copy",2,new Build("a","b","c","d",1,1,"r",SHA),SUBJECT,TARGET,a.initial(),
-                null,item,a.evidence(),a.contexts(),"",null))) {
+                null,item,a.evidence(),a.contexts(),a.findings(),null))) {
             assertFalse(a.sameRun(altered));
         }
         assertThrows(IllegalArgumentException.class,()->copy(a,new Snapshot(8,1,3,"Paused",PC,

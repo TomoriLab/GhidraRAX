@@ -14,7 +14,7 @@ import java.security.GeneralSecurityException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.Executor;
-import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 
@@ -23,13 +23,13 @@ final class LinuxSessions {
     final ProcessPanel panel=new ProcessPanel(this::dispatch);
     private final Executor tasks;
     private final Supplier<String> instance;
-    private final BiConsumer<Program,Address> navigate;
+    private final BiFunction<Program,Address,Boolean> navigate;
     private final LinkedHashMap<Long,Job> jobs=new LinkedHashMap<>();
     private volatile Job active;
     private Program source;
     private long generation;
 
-    LinuxSessions(Executor tasks,Supplier<String> instance,BiConsumer<Program,Address> navigate) {
+    LinuxSessions(Executor tasks,Supplier<String> instance,BiFunction<Program,Address,Boolean> navigate) {
         this.tasks=tasks;
         this.instance=instance;
         this.navigate=navigate;
@@ -107,7 +107,7 @@ final class LinuxSessions {
                     if (site!=null) {
                         var target=job.target;
                         job.jump(new Location(target.session(),1,site.sequence(),target.program(),
-                            target.revision(),target.space(),site.pc()));
+                            target.revision(),target.space(),site.pc()),job.result.snapshot());
                     }
                 }
                 default -> tasks.execute(()->job.perform(command));
@@ -144,9 +144,10 @@ final class LinuxSessions {
 
         void start(List<GuestOptions.Source> entries) {
             try {
-                worker=GhidraRAXPlugin.connect(location->update(()->jump(location)),
+                worker=GhidraRAXPlugin.connect(location->update(()->review(location)),
                     backend->update(()->panel.status("Inspector "+backend)));
                 worker.open(target);
+                worker.describe(program.getName()+" / Linux","");
                 result=new ghidrarax.infrastructure.guest.GuestUpload().load(worker,program,settings,entries);
                 perform("view");
             } catch (IOException | GeneralSecurityException | RuntimeException failed) {
@@ -191,9 +192,16 @@ final class LinuxSessions {
             }
         }
 
-        void jump(Location location) {
-            var snapshot=result.snapshot();
-            if (!guard.permits(current(),snapshot,location)) {
+        void review(Location location) {
+            var client=worker;
+            tasks.execute(()->{
+                var page=client.reviewWindow(result.snapshot(),location);
+                update(()->jump(location,page));
+            });
+        }
+
+        void jump(Location location,ghidrarax.application.execution.Model.Snapshot snapshot) {
+            if (!guard.permitsPage(current(),snapshot,result.snapshot(),location)) {
                 panel.status("Guest step no longer belongs to this Program revision.");
                 return;
             }
@@ -202,7 +210,10 @@ final class LinuxSessions {
             byte[] bytes=new byte[step.input().code().size()];
             try {
                 if (GuestOptions.sameBytes(step.input().code(),bytes,program.getMemory().getBytes(at,bytes))) {
-                    navigate.accept(program,at);
+                    var client=worker;
+                    boolean moved=navigate.apply(program,at);
+                    String title=program.getName()+" / Linux";
+                    tasks.execute(()->client.feedback(title,location.run(),location.pc(),moved));
                     return;
                 }
             } catch (ghidra.program.model.mem.MemoryAccessException missing) {

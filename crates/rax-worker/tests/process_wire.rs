@@ -80,6 +80,44 @@ fn view(response: Packet) -> View {
 }
 
 #[test]
+fn raw_console_chunks_are_pinned_to_the_confirmed_guest_boundary() {
+    let mut guest = start();
+    guest.dispatch(file(sample()), false).unwrap();
+    guest.dispatch(boot(), false).unwrap();
+    guest.dispatch(advance(1, 20), false).unwrap();
+    let read = |step, channel: &str, offset| {
+        let body = format!(
+            r#"{{"op":"read_console","slice":{{"id":{{"session":1,"run":1,"sequence":{step}}},"stream":"{channel}","offset":{offset}}}}}"#
+        );
+        let mut data = (body.len() as u32).to_be_bytes().to_vec();
+        data.extend(body.as_bytes());
+        receive(&mut &data[..])
+    };
+    let first = read(9, "stdout", 0);
+    assert!(first.is_ok(), "console block request");
+    let first = first.unwrap();
+    assert_eq!(
+        guest.dispatch(first.clone(), true),
+        Err(Rejection::ReadOnly)
+    );
+    let mut data = vec![];
+    send(&mut data, &guest.dispatch(first, false).unwrap()).unwrap();
+    let payload = std::str::from_utf8(&data[4..]).unwrap();
+    assert!(payload.contains(r#""bytes":"5241580a""#));
+    assert_eq!(
+        guest.dispatch(read(8, "stdout", 0).unwrap(), false),
+        Err(Rejection::Stale)
+    );
+    assert_eq!(
+        guest.dispatch(read(9, "stderr", 1).unwrap(), false),
+        Err(Rejection::Gap)
+    );
+    assert!(read(9, "stdin", 0).is_err());
+    assert!(guest.dispatch(read(9, "stderr", 0).unwrap(), false).is_ok());
+    assert_eq!(view(guest.status().unwrap()).confirmed, 9);
+}
+
+#[test]
 fn guest_snapshot_round_trips_syscalls_and_inspector_navigation() {
     let mut guest = start();
     assert_eq!(

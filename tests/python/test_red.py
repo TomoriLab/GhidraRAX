@@ -311,3 +311,65 @@ class CargoProofTests(GitFixture):
             green = self.snapshot(red, final)
             with self.subTest(reason=reason), self.assertRaisesRegex(CheckError, reason):
                 self.proof(head=green)
+
+
+class StageSequenceTests(unittest.TestCase):
+    def test_each_stage_owns_distinct_assertions_for_the_declared_files(self):
+        from scripts.python.common import toml
+
+        spec = toml(ROOT / "ci/red.toml")
+        self.assertEqual(
+            {step.get("stage") for step in spec["steps"]},
+            {"1a", "1b", *[str(n) for n in range(2, 9)]},
+            "stage proofs",
+        )
+        from copy import deepcopy
+
+        from scripts.python import series
+
+        config = toml(ROOT / "ci/stage.toml")
+        planned = series.groups(config, spec)
+        self.assertEqual(
+            set().union(*(cases.keys() for _, cases in planned)), spec["assertions"].keys()
+        )
+        for mutation in ("test", "owner", "duplicate", "scope", "missing", "stage"):
+            damaged = deepcopy(spec)
+            final = damaged["steps"][-1]
+            if mutation == "test":
+                final["suites"] = ["trace"]
+            if mutation == "owner":
+                final["modules"] = ["rax-analysis"]
+            if mutation == "duplicate":
+                damaged["steps"].append(final)
+            if mutation == "scope":
+                final["marker"] = "../outside"
+            if mutation == "missing":
+                damaged["steps"].pop()
+            if mutation == "stage":
+                final["stage"] = "1a"
+            with self.subTest(mutation=mutation), self.assertRaises(CheckError):
+                series.groups(config, damaged)
+
+    def test_existing_markers_only_skip_their_own_introduction(self):
+        from scripts.python import series
+        from scripts.python.common import toml
+
+        config = toml(ROOT / "ci/stage.toml")
+        spec = toml(ROOT / "ci/red.toml")
+        groups = series.groups(config, spec)
+        old = {g["marker"]: ("100644", "a") for g, _ in groups[:-2]}
+        active = series.pending(config, spec, old)
+        self.assertEqual([g["stage"] for g, _ in active], ["8", "8"])
+        old[groups[-1][0]["marker"]] = ("100644", "a")
+        self.assertEqual(len(series.pending(config, spec, old)), 1)
+        spec["steps"][-1]["baseline"] = True
+        self.assertEqual(len(series.pending(config, spec, old)), 2)
+        marker = groups[-1][0]["marker"]
+        changed = {marker: ("100644", "b")}
+        snapshot = series.overlay(old, changed, {marker})
+        self.assertEqual(snapshot[marker], changed[marker])
+        self.assertNotEqual(old[marker], changed[marker])
+        with self.assertRaises(CheckError):
+            series.overlay(old, old, {marker})
+        with self.assertRaises(CheckError):
+            series.overlay(old, {}, {marker})

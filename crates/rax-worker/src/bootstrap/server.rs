@@ -78,6 +78,7 @@ pub fn serve(output: &mut dyn Write) -> io::Result<()> {
                             | Packet::Boot { .. }
                             | Packet::Advance { .. }
                             | Packet::Prepare { .. }
+                            | Packet::Describe { .. }
                             | Packet::Save { .. }
                             | Packet::End { .. }
                             | Packet::Invalidate

@@ -19,6 +19,7 @@ import java.util.Arrays;
 import java.io.IOException;
 import ghidrarax.application.execution.InstrumentedGuest.Effects;
 import ghidrarax.application.cpu.Watches.Touch;
+import ghidrarax.application.cpu.MemoryWords;
 import ghidrarax.application.execution.Model.Cell;
 
 /** Events come from the emulator, independently of the route selected by Rust. */
@@ -102,12 +103,8 @@ final class Observer implements PcodeEmulationCallbacks<byte[]> {
 
     void verify(Map<String, Cell> before, Map<String, Cell> after) throws IOException {
         for (Access event:data) {
-            Cell cell=(event.store ? after : before).get(event.name);
-            if (cell==null || event.size*8>cell.width()) {
-                throw new IOException("Unregistered memory access");
-            }
-            byte[] bytes=ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(cell.bits()).array();
-            if (!Arrays.equals(event.bytes,Arrays.copyOf(bytes,event.size))) {
+            byte[] bytes=new MemoryWords(event.store?after:before).read(event.name,event.size);
+            if (!Arrays.equals(event.bytes,bytes)) {
                 throw new IOException("Guest readback mismatch");
             }
         }

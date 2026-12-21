@@ -59,6 +59,21 @@ pub struct StepId {
     pub sequence: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConsoleStream {
+    Stdout,
+    Stderr,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConsoleSlice {
+    pub id: StepId,
+    pub stream: ConsoleStream,
+    pub offset: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
@@ -113,6 +128,10 @@ pub struct Note {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct View {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub navigation: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub process: Option<Box<crate::ProcessInfo>>,
     pub notes: Vec<Note>,
@@ -130,8 +149,21 @@ pub struct View {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Packet {
+    Describe {
+        session: u64,
+        run: u64,
+        title: String,
+        navigation: String,
+    },
     Page {
         id: StepId,
+    },
+    ReadConsole {
+        slice: ConsoleSlice,
+    },
+    ConsoleChunk {
+        slice: ConsoleSlice,
+        bytes: String,
     },
     FilePart {
         session: u64,

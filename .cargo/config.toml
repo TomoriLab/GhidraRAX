@@ -8,11 +8,12 @@ rax-clippy-all = ["clippy", "--workspace", "--all-targets", "--all-features", "-
 rax-test = ["test", "--workspace", "--locked"]
 rax-coverage = ["llvm-cov", "--locked", "--branch", "--json", "--summary-only"]
 
-# Packaging overrides these defaults before either Rust process is compiled.
+# The offline source bundle supplies the same keys with force=true. Use tables
+# here as well so Cargo can merge them when the bundle is unpacked below this tree.
 [env]
-RAX_BUILD_ID = "development"
-RAX_SOURCE_REVISION = "working-tree"
-RAX_TARGET = "linux_x86_64"
-RAX_GHIDRA_VERSION = "12.2"
-RAX_PROTOCOL_VERSION = "1"
-RAX_SCHEMA_VERSION = "1"
+RAX_BUILD_ID = { value = "development", force = false }
+RAX_SOURCE_REVISION = { value = "working-tree", force = false }
+RAX_TARGET = { value = "linux_x86_64", force = false }
+RAX_GHIDRA_VERSION = { value = "12.2", force = false }
+RAX_PROTOCOL_VERSION = { value = "1", force = false }
+RAX_SCHEMA_VERSION = { value = "1", force = false }

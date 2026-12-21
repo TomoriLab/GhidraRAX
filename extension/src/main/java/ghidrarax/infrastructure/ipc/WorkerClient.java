@@ -33,6 +33,8 @@ public final class WorkerClient implements NativePort {
     private long request;
     private long active;
     private JsonObject recovered;
+    private int sent;
+    private int pendingBytes;
 
     public WorkerClient(Path executable, String metadata, Consumer<Location> listing,
             Consumer<String> presented) throws IOException {
@@ -81,7 +83,7 @@ public final class WorkerClient implements NativePort {
     }
 
     private JsonObject exchange(JsonObject packet, String expected) throws IOException {
-        Frames.write(output,packet);
+        sent=Frames.write(output,packet);
         try {
             JsonObject answer = replies.poll(timeout, TimeUnit.MILLISECONDS);
             // The original acknowledgement can race its status query. At most
@@ -168,8 +170,42 @@ public final class WorkerClient implements NativePort {
         return new ProcessCodec(exchange(message,"snapshot")).report();
     }
 
-    public ProcessReport processStatus() throws IOException {
-        return new ProcessCodec(exchange(packet("status"),"snapshot")).report();
+    public String processEvidence(Snapshot trace) throws IOException,java.security.GeneralSecurityException {
+        var response=exchange(packet("status"),"snapshot");
+        var view=response.getAsJsonObject("view");
+        if (view.get("version").getAsLong()!=trace.version()) {
+            throw new IOException("Guest output changed while recording");
+        }
+        var guest=view.getAsJsonObject("process");
+        var text=new StringBuilder(new ProcessCodec(response).report().text());
+        for (var stream:List.of("stdout","stderr")) {
+            int length=guest.get(stream+"_len").getAsInt();
+            text.append("\n").append(stream).append(" SHA-256   ")
+                .append(consoleDigest(stream,trace.confirmed(),length));
+        }
+        return text.toString();
+    }
+
+    // The UI tail is UTF-8 text. Verify all bytes, including invalid UTF-8 and earlier chunks.
+    String consoleDigest(String stream,long through,int length)
+            throws IOException,java.security.GeneralSecurityException {
+        java.util.Objects.checkFromIndexSize(0,length,1<<20);
+        var digest=java.security.MessageDigest.getInstance("SHA-256");
+        for (int offset=0;offset<length;offset+=65536) {
+            var request=packet("read_console");
+            var slice=new JsonObject();
+            slice.add("id",identifier(through));
+            slice.addProperty("stream",stream);
+            slice.addProperty("offset",offset);
+            request.add("slice",slice);
+            var block=exchange(request,"console_chunk");
+            var bytes=HexFormat.of().parseHex(block.get("bytes").getAsString());
+            if (!slice.equals(block.get("slice")) || bytes.length!=Math.min(65536,length-offset)) {
+                throw new IOException("Guest output chunk mismatch");
+            }
+            digest.update(bytes);
+        }
+        return HexFormat.of().formatHex(digest.digest());
     }
 
     public ProcessReport advance(int limit) throws IOException {
@@ -178,14 +214,49 @@ public final class WorkerClient implements NativePort {
         return new ProcessCodec(exchange(requestMessage,"snapshot")).report();
     }
 
-    private JsonObject at(String operation,long sequence) {
-        var message=packet(operation);
+    private JsonObject identifier(long sequence) {
         var id=new JsonObject();
         id.addProperty("session",session);
         id.addProperty("run",run);
         id.addProperty("sequence",sequence);
-        message.add("id",id);
+        return id;
+    }
+
+    private JsonObject at(String operation,long sequence) {
+        var message=packet(operation);
+        message.add("id",identifier(sequence));
         return message;
+    }
+
+    public Snapshot reviewWindow(Snapshot snapshot,Location selection) {
+        if (selection.sequence()<=snapshot.confirmed()-snapshot.steps().size()) {
+            try {
+                return page(selection.sequence());
+            } catch (IOException missing) {
+                // A missing window cannot authorize a jump. The visible rows are still valid.
+                return snapshot;
+            }
+        }
+        return snapshot;
+    }
+
+    public void describe(String title,String navigation) throws IOException {
+        var message=scoped("describe");
+        message.addProperty("title",title);
+        message.addProperty("navigation",navigation);
+        exchange(message,"ok");
+    }
+
+    public boolean feedback(String title,long expected,long pc,boolean success) {
+        if (run!=expected) {
+            return false;
+        }
+        try {
+            describe(title,(success?"Listing  ":"Unavailable  ")+hex(pc));
+            return true;
+        } catch (IOException disconnected) {
+            return false;
+        }
     }
 
     public Snapshot page(long sequence) throws IOException {
@@ -237,6 +308,7 @@ public final class WorkerClient implements NativePort {
         run = result.run();
         if (!command.equals("cancel")) {
             active = request;
+            pendingBytes=0;
         }
         return result;
     }
@@ -265,7 +337,7 @@ public final class WorkerClient implements NativePort {
         exchange(message,"ok");
     }
 
-    @Override public void observed(Step actual,Effects effects) throws IOException {
+    @Override public boolean observed(Step actual,Effects effects) throws IOException {
         var message = keyed("observed",active);
         message.add("step",step(actual));
         message.addProperty("monitored",effects.monitored());
@@ -280,6 +352,10 @@ public final class WorkerClient implements NativePort {
             result.get("entered").getAsInt()!=expected || result.get("returned").getAsInt()!=expected) {
             throw new IOException("Invalid execution evidence");
         }
+        // The observed envelope is larger than the corresponding row in a save.
+        // The worker caps each decision at half a frame including its envelope.
+        pendingBytes+=sent;
+        return pendingBytes>=Frames.MAX/2-1024;
     }
 
     @Override public void abandon(long sequence) throws IOException {
@@ -306,6 +382,7 @@ public final class WorkerClient implements NativePort {
         }
         message.add("steps",rows);
         message.addProperty("stop",stop);
+        pendingBytes=0;
         receipt(message,steps.getFirst().sequence(),steps.getLast().sequence());
     }
 

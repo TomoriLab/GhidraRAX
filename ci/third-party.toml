@@ -1,4 +1,5 @@
-# Stage 1a contains only the MIT-licensed QEMU data operations. No binaries ship.
+# No public distribution is approved. The local worker link is recorded in review.x86.
+# The reference engines under test_only are distinct from the source ports below.
 [distribution]
 zip = []
 separate = []

@@ -25,6 +25,24 @@ public record Scope(Address start,Address end,String title,Abi abi,List<Call> ca
         return new Scope(body.getMinAddress(),end,label,abi,calls,once);
     }
 
+    public Scope validate(Program program) {
+        var listing=program.getListing();
+        var leading=listing.getInstructionContaining(start);
+        if (leading!=null && !leading.getMinAddress().equals(start)) {
+            throw new IllegalArgumentException("Start at instruction boundary "+leading.getMinAddress());
+        }
+        var last=end.previous();
+        var trailing=listing.getInstructionContaining(last);
+        if (trailing!=null && !trailing.getMaxAddress().equals(last)) {
+            throw new IllegalArgumentException("Extend to instruction boundary "+trailing.getMaxAddress());
+        }
+        if (program.getLanguageID().toString().startsWith("AARCH64") &&
+                ((start.getOffset()|end.getOffset())&3)!=0) {
+            throw new IllegalArgumentException("AArch64 needs a 4-byte instruction boundary at "+start+" and "+end);
+        }
+        return this;
+    }
+
     public static Scope selection(AddressSetView body,boolean once) {
         return checked(body,"Selection",null,List.of(),once);
     }
