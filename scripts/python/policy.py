@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import lint, product, semantics
+from . import distribution, lint, measurement, product, semantics
 from .common import ROOT, CheckError, files, require, run, sha256, toml
 from .red import Repository
 
@@ -24,7 +24,7 @@ BASE_JOBS = frozenset(
         "quality-gate",
     }
 )
-SUPPORTED = "1a"
+SUPPORTED = "1b"
 VERIFICATION_SUITES = (
     "entrypoints",
     "core",
@@ -64,17 +64,21 @@ def expected_counts(config):
         x86 = rule["language_id"] == "x86:LE:64:default"
         pairs = 9 if rule["code_bytes"] == "0x83c020" else 8
         encodings[case] = pairs * (64 if x86 else 16)
-    rust = {f"{product.MODULE}.{key}": len(cases) for key, cases in config["rust"]["tests"].items()}
+    owners = config["rust"]["owners"]
+    rust = {f"{owners[key]}.{key}": len(cases) for key, cases in config["rust"]["tests"].items()}
     semantic = {
-        f"{product.MODULE}.{key}": rust[f"{product.MODULE}.{key}"]
-        for key in product.SEMANTIC_SUITES
+        f"{owners[key]}.{key}": rust[f"{owners[key]}.{key}"] for key in product.SEMANTIC_SUITES
     }
     return {
         "preflight": {
             "files": len(config["required_files"]),
             "tests": len(config["required_tests"]),
         },
-        "architecture": {"architecture": tests["architecture"], "members": len(config["modules"])},
+        "architecture": {
+            "architecture": tests["architecture"],
+            "members": len(product.RUST_MODULES),
+            "sources": len(config["java"]["sources"]),
+        },
         "license-check": {
             "ports": len(toml(ROOT / "ci/third-party.toml")["ports"]),
             "licenses": tests["licenses"],
@@ -83,7 +87,17 @@ def expected_counts(config):
         "verification-tests": verification,
         "semantic-checks": {**encodings, "semantics": tests["semantics"], **semantic},
         "rust-tests": rust,
-        "coverage": {product.MODULE: len(config["rust"]["sources"])},
+        "coverage": measurement.denominators(config),
+        "java-tests": {key: len(methods) for key, methods in config["java"]["tests"].items()},
+        "integration": {"handshake": 8, "isolation": 7, "lost-peer": 3, "X11": 2, "Wayland": 2},
+        "package-smoke": {
+            "zip": 1,
+            **{
+                f"{host}.{backend}": 1
+                for host in distribution.hosts(config)
+                for backend in distribution.BACKENDS
+            },
+        },
         "red-proof": {"assertions": len(toml(ROOT / "ci/red.toml")["assertions"])},
     }
 
@@ -137,7 +151,7 @@ def active_jobs(event, base="", head="", root=ROOT):
         history.commit(head)
         paths = history.git("diff", "--name-only", "--no-renames", "-z", f"{base}...{head}", "--")
         changed = product.requires_red(paths.split("\0"))
-    return stage_jobs(SUPPORTED, {"rust"}, changes=changed, event=event)
+    return stage_jobs(SUPPORTED, {"rust", "java"}, changes=changed, event=event)
 
 
 def detect(paths: list[Path]) -> Stage:
@@ -180,6 +194,11 @@ def read_manifest(data: dict) -> Stage:
         require(
             data["modules"] == [product.MODULE] and data["languages"] == ["rust"],
             "1a requires only the rax-core Rust library",
+        )
+    if stage.rank >= 2:
+        require(
+            data["modules"] == list(product.MODULES) and data["languages"] == ["rust", "java"],
+            "complete product inventory is required",
         )
     mandatory = stage_jobs(stage.name, stage.languages)
     require(set(data["required_jobs"]) == mandatory, "stage and required_jobs differ")
@@ -246,6 +265,11 @@ def preflight(
                     set(methods) <= set(config["rust"]["tests"].get(name, ())),
                     f"{name}: mandatory Rust tests removed",
                 )
+            for name, methods in prior.get("java", {}).get("tests", {}).items():
+                require(
+                    set(methods) <= set(config["java"]["tests"].get(name, ())),
+                    f"{name}: mandatory Java tests removed",
+                )
             changed_inputs = sorted(
                 key
                 for key, digest in config["inputs"].items()
@@ -262,9 +286,6 @@ def preflight(
     product.inventory(config, paths)
     jobs = active_jobs(event, base, head, root)
     excluded = {
-        "java-tests": "Java extension not introduced",
-        "integration": "requires the Java extension and workers in 1b",
-        "package-smoke": "no installation ZIP before 1b",
         "desktop-acceptance": "requires release rehearsal or tag at stage 2+",
     }
     if "red-proof" not in jobs:
@@ -334,7 +355,7 @@ def check_receipts(needs, revision, event, base="", head=""):
             item.get("event") == event
             and item.get("publication") == "blocked"
             and item.get("coverage") == ("100%" if name == "coverage" else "pending")
-            and item.get("product_zip") is False,
+            and item.get("product_zip") is (name == "package-smoke"),
             f"{name}: invalid policy result",
         )
         total = check_counts(name, item.get("counts"), planned[name])
@@ -343,7 +364,9 @@ def check_receipts(needs, revision, event, base="", head=""):
             f"{name}: expected {total} checks, got {item.get('count')!r}",
         )
         if name == "coverage":
-            product.check_measurement(item.get("measurement"), revision)
+            product.check_modules(item.get("measurement"), revision)
+        if name == "package-smoke":
+            distribution.check_artifact(item.get("archive"), revision, config)
         if name == "red-proof":
             from .cargo_red import check_proof
 
@@ -361,6 +384,6 @@ def check_receipts(needs, revision, event, base="", head=""):
         )
     require(
         event != "tag" and not os.getenv("GITHUB_REF", "").startswith("refs/tags/"),
-        "publication blocked at stage 1a",
+        "publication blocked",
     )
     return len(expected)

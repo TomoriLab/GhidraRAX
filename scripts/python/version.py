@@ -82,7 +82,7 @@ def filename(info):
     )
 
 
-def check_zip(path, expected, known):
+def check_zip(path, expected, known, *, packaged=None, process_env=None):
     require(path.name == filename(expected), "ZIP filename mismatch")
     require(
         expected["target"] == TARGET
@@ -92,6 +92,9 @@ def check_zip(path, expected, known):
     with zipfile.ZipFile(path) as z:
         seen = set()
         required = {JAR, INFO, PROP, *BINS.values()}
+        if packaged is not None:
+            required.update(packaged)
+
         for member in z.infolist():
             name = member.filename
             p = PurePosixPath(name)
@@ -115,6 +118,9 @@ def check_zip(path, expected, known):
                     require(stat.S_IMODE(mode) == 0o755, "executable mode " + name)
             seen.add(name)
         require(required <= seen, "missing archive members " + str(required - seen))
+        if packaged is not None:
+            for entry, source in packaged.items():
+                require(z.read(entry) == source.read_bytes(), f"archive source mismatch: {entry}")
         actual = json.loads(z.read(INFO))
         for key, value in expected.items():
             require(
@@ -143,14 +149,18 @@ def check_zip(path, expected, known):
                 cwd=tmp,
             )
         for binary, member in BINS.items():
-            # Execute only a locally built fixture after comparing every byte.
+            # Execute only a locally built binary after comparing every byte.
             exe = known[binary]
             require(z.read(member) == exe.read_bytes(), "binary content " + binary)
             require(
-                run([exe, "--version"]).strip() == binary + " " + expected["product_version"],
+                run([exe, "--version"], env=process_env).strip()
+                == binary + " " + expected["product_version"],
                 "version " + binary,
             )
-            require(json.loads(run([exe, "--build-info"])) == expected, "build metadata " + binary)
+            require(
+                json.loads(run([exe, "--build-info"], env=process_env)) == expected,
+                "build metadata " + binary,
+            )
 
 
 def example_info():

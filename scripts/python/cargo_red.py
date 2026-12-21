@@ -101,6 +101,10 @@ def describe(history, base, head, candidate):
 
 
 def check_proof(proof, base, head, candidate, repo=ROOT):
+    if mode(repo, head) == "series":
+        from . import series
+
+        return series.check_proof(proof, base, head, candidate, repo)
     expected, _, _ = describe(Repository(repo), base, head, candidate)
     require(proof == expected, "red-proof: history, test inputs or assertion mismatch")
 
@@ -168,7 +172,17 @@ def replay(history, tree, tests, phase, reports):
         )
 
 
+def mode(repo, head):
+    history = Repository(repo)
+    history.commit(head)
+    return tomllib.loads(history.git("show", head + ":" + POLICY))["mode"]
+
+
 def verify(repo, base, head, candidate, reports):
+    if mode(repo, head) == "series":
+        from . import series
+
+        return series.verify(repo, base, head, candidate, reports)
     history = Repository(repo)
     proof, baseline, green = describe(history, base, head, candidate)
     reports.mkdir(parents=True, exist_ok=True)

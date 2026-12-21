@@ -59,7 +59,14 @@ def files(root: Path) -> list[Path]:
         dirs[:] = sorted(
             name
             for name in dirs
-            if name not in IGNORED and Path(folder) / name != root / ".cargo" / "local"
+            if name not in IGNORED
+            and Path(folder) / name
+            not in {
+                root / ".cargo/local",
+                root / "extension/build",
+                root / "extension/dist",
+                root / "extension/lib",
+            }
         )
         for name in sorted(names):
             path = Path(folder) / name

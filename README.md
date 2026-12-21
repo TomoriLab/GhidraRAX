@@ -8,31 +8,32 @@ Hex-Rays RAX (Speculative Emulation) for Ghidra
   </a>
 </p>
 
-## Stage 1a
+## Stage 1b
 
-[`rax-core`](crates/rax-core/src/lib.rs) is a Rust library for reasoning about
-partially known values and execution state. It ports QEMU's AND, OR and XOR
-mask rules. Two reads of the same register version can cancel in an XOR.
-Equal masks on different registers do not establish that identity.
+GhidraRAX connects a Ghidra 12.2 docking panel to a local Rust worker and
+an optional GPUI Inspector. A committed step has a session, run and sequence
+number so repeated visits to the same address stay distinct.
 
-The [instruction contracts](docs/engine-port-matrix.csv) cover eight x86-64
-and two AArch64 encodings. Guest execution and an installable Ghidra extension
-are planned for later stages. Publication remains blocked.
+This stage uses a **synthetic XOR fixture** to verify the connection. The
+selection supplies an address range. The fixture does not execute those
+program bytes. The [instruction contracts](docs/engine-port-matrix.csv)
+describe the x86-64 and AArch64 encodings planned for guest execution.
 
 ## Verification
 
-On Linux x86-64, install uv, rustup, Node.js, npm, a C toolchain, LLVM and
-libxml2 utilities, then run these commands from the repository root.
+See the [environment and test guide](docs/stage-1b.ko.md) for the Linux
+x86-64 prerequisites. Run from the repository root.
 
 ```sh
 ./scripts/sh/bootstrap.sh
 ./scripts/sh/verify.sh
 ```
 
-For a focused run, use `./scripts/sh/verify.sh rust-tests` or
-`./scripts/sh/verify.sh coverage`. Open `.ci-results/coverage/html/index.html`
-for the per-file report.
+The checks launch private X11 and Wayland displays, load a verification ZIP
+in a temporary Ghidra profile and write results to `.ci-results/`. See
+`quality-gate.json` for the verdict and the build and source identities.
+The workflow has no publication permissions.
 
-See the [verification guide](docs/stage-1a.ko.md) for test inputs, failure
-replay and required checks. The [implementation plan](docs/implementation-plan.ko.md)
-and [changelog](CHANGELOG.md) track the remaining work and implemented changes.
+- [Implementation plan](docs/implementation-plan.ko.md)
+- [Domain boundaries](docs/stage-1b.ko.md#모듈-경계)
+- [Change history](CHANGELOG.md)

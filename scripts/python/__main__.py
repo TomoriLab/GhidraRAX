@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import cargo_red, checks, policy, product
+from . import cargo_red, checks, distribution, measurement, policy, product
 from .common import REPORTS, ROOT, CheckError, host, require, run, sha256, toml, write_json
 
 JOBS = (
@@ -18,8 +18,11 @@ JOBS = (
     "verification-tests",
     "semantic-checks",
     "rust-tests",
+    "java-tests",
+    "integration",
     "coverage",
     "red-proof",
+    "package-smoke",
     "quality-gate",
 )
 
@@ -45,7 +48,7 @@ def execute(args):
                 "release rehearsal requires protected main",
             )
     require(
-        set(JOBS) == policy.stage_jobs(policy.SUPPORTED, {"rust"}, changes=True),
+        set(JOBS) == policy.stage_jobs(policy.SUPPORTED, {"rust", "java"}, changes=True),
         "inconsistent job list",
     )
     needs = {}
@@ -57,7 +60,9 @@ def execute(args):
     for name in selected:
         target = REPORTS / f"{name}.json"
         target.unlink(missing_ok=True)
-        if "preflight" in failures and name != "quality-gate":
+        if ("preflight" in failures and name != "quality-gate") or (
+            name == "package-smoke" and failures
+        ):
             needs[name] = {"result": "skipped", "outputs": {}}
             continue
         if name == "red-proof" and args.job == "all" and not red_required:
@@ -91,12 +96,31 @@ def execute(args):
                     "measurement"
                 ]
                 report["coverage"] = "100%"
+                report["product_zip"] = True
+                report["archive"] = json.loads(needs["package-smoke"]["outputs"]["receipt"])[
+                    "archive"
+                ]
+                if args.github:
+                    artifact = needs["package-smoke"]["outputs"].get("artifact_id", "")
+                    require(
+                        artifact.isdigit() and int(artifact) > 0,
+                        "package-smoke: missing artifact ID",
+                    )
+                    received = REPORTS / "download" / report["archive"]["filename"]
+                    require(
+                        received.is_file() and sha256(received) == report["archive"]["sha256"],
+                        "package-smoke: downloaded ZIP mismatch",
+                    )
+                    report["artifact_id"] = artifact
                 counts = {"jobs": count}
                 report["dependencies"] = {job: info["result"] for job, info in needs.items()}
             else:
                 if name == "coverage":
-                    counts, report["measurement"] = product.measure(revision)
+                    counts, report["measurement"] = measurement.measure(revision)
                     report["coverage"] = "100%"
+                elif name == "package-smoke":
+                    counts, report["archive"] = distribution.execute(revision)
+                    report["product_zip"] = True
                 elif name == "red-proof":
                     require(event == "pull_request", "red-proof requires a pull request")
                     proof = cargo_red.verify(ROOT, args.base, head, revision, REPORTS)
@@ -125,11 +149,14 @@ def execute(args):
                 with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as stream:
                     print(f"**{name}** passed ({message}).", file=stream)
                     if "measurement" in report:
-                        for key, values in report["measurement"]["metrics"].items():
-                            print(
-                                f"- {product.MODULE} {key} {values['covered']}/{values['count']}",
-                                file=stream,
+                        for module, measurement_report in report["measurement"].items():
+                            metrics = ", ".join(
+                                f"{metric} {v['covered']}/{v['count']}"
+                                for metric, v in measurement_report["metrics"].items()
                             )
+                            print(f"- {module} {metrics}", file=stream)
+                    if "archive" in report:
+                        print(f"ZIP SHA-256 {report['archive']['sha256']}", file=stream)
         except (
             CheckError,
             OSError,

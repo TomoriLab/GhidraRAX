@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from . import ghidra
 from .bootstrap import CONFIG, checked
 from .common import JDK, NODE, REPORTS, ROOT, TOOLS, CheckError, files, require, run
 
@@ -43,6 +44,9 @@ def targets():
         "workflow": workflow_files(ROOT),
         "java": [
             p for p in inventory if p.suffix == ".java" and p.parts[:2] == ("scripts", "java")
+        ],
+        "java-extension": [
+            p for p in inventory if p.suffix == ".java" and p.parts[0] in {"extension", "tests"}
         ],
         "shell": shell_files(ROOT),
         "links": markdown,
@@ -97,6 +101,13 @@ def check():
             )
     tools = {
         "java": [JDK / "java", "-jar", checked("checkstyle"), "-c", ROOT / "ci/checkstyle.xml"],
+        "java-extension": [
+            JDK / "java",
+            "-jar",
+            checked("checkstyle"),
+            "-c",
+            ROOT / "ci/checkstyle.xml",
+        ],
         "rustfmt": ["cargo", "rax-fmt"],
         "clippy": ["cargo", "rax-clippy"],
         "clippy-all": ["cargo", "rax-clippy-all"],
@@ -140,9 +151,18 @@ def check():
                             *paths,
                         ]
                     )
+            if name == "java-extension":
+                require(paths, "missing extension lint inputs")
+                ghidra.gradle(
+                    "compileJava",
+                    "compileTestJava",
+                    "checkstyleMain",
+                    "checkstyleTest",
+                    log="gradle-lint",
+                )
             if name in ("rustfmt", "clippy", "clippy-all"):
                 require(paths, "empty Rust lint inputs")
-                info = run(tools[name])
+                info = run(tools[name], timeout=1800)
             else:
                 info = run([*tools[name], *paths])
             counts[name] = count

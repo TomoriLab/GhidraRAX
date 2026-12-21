@@ -4,7 +4,7 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
-# Stage 1a verifies the library and blocks publication. No publishing token is requested.
+# Stage 1b verifies a development ZIP and blocks publication. No publishing token is requested.
 permissions:
   contents: read
 

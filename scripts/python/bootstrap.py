@@ -13,7 +13,10 @@ from .common import CARGO, ROOT, TOOLS, CheckError, host, require, run, sha256, 
 CONFIG = toml(ROOT / "ci/toolchains.toml")
 RUST = toml(ROOT / ".cargo/ci.toml")
 STABLE = toml(ROOT / "rust-toolchain.toml")["toolchain"]
-PACKAGES = CONFIG["tools"] | RUST["tools"]
+HOST = CONFIG["hosts"]["official"]
+PACKAGES = (
+    CONFIG["tools"] | RUST["tools"] | {"ghidra": {"url": HOST["archive"], "sha256": HOST["sha256"]}}
+)
 
 
 def package(key):
@@ -60,6 +63,8 @@ def install(key):
             require(sha256(tmp) == PACKAGES[key]["sha256"], f"checksum mismatch for {key}")
             tmp.replace(path)
     checked(key)
+    if key == "ghidra":
+        run(["unzip", "-q", "-o", path, "-d", TOOLS], timeout=480)
     if key == "jdk":
         dest = TOOLS / "java"
         dest.mkdir(exist_ok=True)
@@ -95,6 +100,9 @@ def setup(group):
         "coverage",
         "semantic-checks",
         "red-proof",
+        "integration",
+        "java-tests",
+        "package-smoke",
     ):
         rust = STABLE["channel"]
         os.environ.update(RUSTUP_HOME=str(CARGO / "rustup"), CARGO_HOME=str(CARGO / "home"))
@@ -110,8 +118,32 @@ def setup(group):
             "--no-self-update",
         ]
         subprocess.run(cmd, check=True)
-    if needs("architecture", "verification-tests", "lint"):
+        if group != "verification-tests":
+            subprocess.run(["cargo", "fetch", "--locked"], check=True)
+    if needs(
+        "architecture",
+        "verification-tests",
+        "coverage",
+        "lint",
+        "package-smoke",
+        "java-tests",
+        "red-proof",
+    ):
         install("jdk")
+    if needs("architecture", "coverage", "lint", "package-smoke", "java-tests", "red-proof"):
+        for item in ("ghidra", "junit", "annotations"):
+            install(item)
+        wrapper = ROOT / "extension/gradle/wrapper"
+        require(
+            f"distributionSha256Sum={CONFIG['versions']['gradle_sha256']}"
+            in (wrapper / "gradle-wrapper.properties").read_text(),
+            "Gradle wrapper checksum is not pinned",
+        )
+        jdk = TOOLS / "java"
+        env = dict(os.environ, JAVA_HOME=str(jdk), GRADLE_USER_HOME=str(TOOLS / "gradle-cache"))
+        run(["./gradlew", "--no-daemon", "--version"], ROOT / "extension", env=env, timeout=480)
+    if needs("coverage", "lint", "java-tests", "red-proof"):
+        install("checkstyle")
     if needs("lint", "verification-tests"):
         for name in ("actionlint", "shellcheck", "checkstyle"):
             install(name)
@@ -140,9 +172,10 @@ def setup(group):
             check=True,
         )
         install("cargo-llvm-cov")
-    if needs("verification-tests"):
+    if needs("verification-tests", "coverage"):
         for name in ("jacoco_agent", "jacoco_cli"):
             install(name)
+    if needs("verification-tests"):
         os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(TOOLS / "browsers")
         subprocess.run(
             [
@@ -172,6 +205,9 @@ if __name__ == "__main__":
             "rust-tests",
             "coverage",
             "red-proof",
+            "integration",
+            "java-tests",
+            "package-smoke",
             "verification-tests",
         ],
     )

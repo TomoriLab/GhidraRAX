@@ -1,0 +1,39 @@
+package ghidrarax.application.execution;
+
+import static ghidrarax.application.execution.Model.*;
+import static org.junit.jupiter.api.Assertions.*;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+public final class GuardTest {
+    private final RunGuard guard = new RunGuard(new Target(2,"A",4,"x86:LE:64:default","ram",10,20));
+
+    @Test public void cancelOnlyTheActiveExecution() {
+        guard.cancel();
+        assertFalse(guard.stopped(true));
+        guard.start();
+        assertFalse(guard.stopped(true));
+        assertTrue(guard.stopped(false));
+        guard.cancel();
+        assertTrue(guard.stopped(true));
+        guard.finish();
+        assertFalse(guard.stopped(true));
+        assertFalse(guard.current(false,4));
+        assertFalse(guard.current(true,8));
+        assertTrue(guard.current(true,4));
+    }
+
+    @Test public void navigationMustMatchEveryCoordinate() {
+        var step = new Step(5,new Input(16,List.of(1),List.of()),new Change(17,"fixture","x",List.of()));
+        var view = new Snapshot(1,5,2,"Paused",17,List.of(step));
+        var correct = new Location(2,1,5,"A",4,"ram",16);
+        assertTrue(guard.permits(true,view,correct));
+        assertFalse(guard.permits(false,view,correct));
+        for (var bad : List.of(new Location(3,1,5,"A",4,"ram",16),
+                new Location(2,2,5,"A",4,"ram",16),new Location(2,1,6,"A",4,"ram",16),
+                new Location(2,1,5,"B",4,"ram",16),new Location(2,1,5,"A",5,"ram",16),
+                new Location(2,1,5,"A",4,"rom",16),new Location(2,1,5,"A",4,"ram",17))) {
+            assertFalse(guard.permits(true,view,bad));
+        }
+    }
+}

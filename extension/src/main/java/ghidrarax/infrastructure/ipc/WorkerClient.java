@@ -1,0 +1,223 @@
+package ghidrarax.infrastructure.ipc;
+
+import static ghidrarax.application.execution.Model.*;
+import static ghidrarax.infrastructure.ipc.Messages.*;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import ghidrarax.application.execution.Session;
+import ghidrarax.application.execution.WorkerPort;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.net.SocketTimeoutException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+/** Only one request is outstanding on the host channel. UI events never consume its reply. */
+public final class WorkerClient implements WorkerPort {
+    private final Process process;
+    private final DataOutputStream output;
+    private final LinkedBlockingQueue<JsonObject> replies = new LinkedBlockingQueue<>();
+    private final long timeout;
+    private long session;
+    private long run;
+    private long request;
+    private long active;
+    private JsonObject recovered;
+
+    public WorkerClient(Path executable, String metadata, Consumer<Location> listing,
+            Consumer<String> presented) throws IOException {
+        this(Frames.JSON.fromJson(metadata,JsonObject.class),new ProcessBuilder(executable.toString())
+            .redirectError(ProcessBuilder.Redirect.INHERIT).start(),listing,presented,3000);
+    }
+
+    WorkerClient(JsonObject info,Process process,Consumer<Location> listing,Consumer<String> presented,
+            long timeout) throws IOException {
+        this.process = process;
+        this.timeout = timeout;
+        output = new DataOutputStream(process.getOutputStream());
+        Thread.ofVirtual().name("GhidraRAX reader").start(() -> read(listing,presented));
+        try {
+            var hello = packet("hello");
+            hello.addProperty("role","host");
+            hello.add("build",info);
+            hello.add("capabilities", Frames.JSON.toJsonTree(List.of("masked-values","step-history")));
+            JsonObject answer = exchange(hello,"hello");
+            if (!info.equals(answer.get("build")) || !"worker".equals(answer.get("role").getAsString())
+                    || !answer.getAsJsonArray("capabilities").asList().containsAll(
+                           hello.getAsJsonArray("capabilities").asList())) {
+                throw new IOException("Worker build or capabilities differ");
+            }
+        } catch (IOException | RuntimeException failure) {
+            close();
+            throw failure;
+        }
+    }
+
+    private void read(Consumer<Location> listing, Consumer<String> presented) {
+        try (var input = new DataInputStream(process.getInputStream())) {
+            while (true) {
+                var message = Frames.read(input);
+                switch (message.get("op").getAsString()) {
+                    case "listing" -> listing.accept(location(message));
+                    case "presented" -> presented.accept(message.get("backend").getAsString());
+                    default -> replies.add(message);
+                }
+            }
+        } catch (IOException | RuntimeException failure) {
+            var closed = packet("error");
+            closed.addProperty("reason", "Disconnected: " + failure);
+            replies.add(closed);
+        }
+    }
+
+    private JsonObject exchange(JsonObject packet, String expected) throws IOException {
+        Frames.write(output,packet);
+        try {
+            JsonObject answer = replies.poll(timeout, TimeUnit.MILLISECONDS);
+            // The original acknowledgement can race its status query. At most
+            // one previously validated duplicate may precede the next response.
+            if (recovered != null && recovered.equals(answer)
+                    && !"query".equals(packet.get("op").getAsString())) {
+                answer = replies.poll(timeout, TimeUnit.MILLISECONDS);
+            }
+            recovered = null;
+            if (answer == null) {
+                throw new SocketTimeoutException("Worker response timed out");
+            }
+            String result = answer.get("op").getAsString();
+            if (result.equals("error")) {
+                String reason = answer.get("reason").getAsString();
+                if ("Storage".equals(reason)) {
+                    throw new Session.StorageFailure();
+                }
+                throw new IOException(reason);
+            }
+            if (!expected.equals(result)) {
+                throw new IOException("Expected " + expected + ", received " + result);
+            }
+            return answer;
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new IOException(error);
+        }
+    }
+
+    private JsonObject keyed(String type, long requestId) {
+        var message = packet(type);
+        var key = new JsonObject();
+        key.addProperty("session",session);
+        key.addProperty("run",run);
+        key.addProperty("request",requestId);
+        message.add("key",key);
+        return message;
+    }
+
+    @Override public Snapshot open(Target selection) throws IOException {
+        session = selection.session();
+        run = 1;
+        var message = packet("open");
+        message.add("target",target(selection));
+        message.addProperty("run",run);
+        return snapshot(exchange(message,"snapshot"));
+    }
+
+    @Override public Snapshot request(String command) throws IOException {
+        var message = keyed("request",++request);
+        message.addProperty("command",command);
+        Snapshot result = snapshot(exchange(message,"snapshot"));
+        run = result.run();
+        if (!command.equals("cancel")) {
+            active = request;
+        }
+        return result;
+    }
+
+    @Override public Step decide(long sequence, Input before) throws IOException {
+        var message = keyed("decide",active);
+        message.addProperty("sequence",sequence);
+        message.add("input",input(before));
+        JsonObject response = exchange(message,"decision");
+        if (!message.get("key").equals(response.get("key"))) {
+            throw new IOException("Stale decision");
+        }
+        return step(response.getAsJsonObject("step"));
+    }
+
+    @Override public void applied(Step step) throws IOException {
+        var message = keyed("applied",active);
+        message.add("step",step(step));
+        exchange(message,"ok");
+    }
+
+    private JsonObject receipt(JsonObject message, long first, long last) throws IOException {
+        var reply = exchange(message,"receipt");
+        if (!message.get("key").equals(reply.get("key")) ||
+                first != reply.get("first").getAsLong() || last != reply.get("last").getAsLong()) {
+            throw new IOException("Acknowledgement for a different batch");
+        }
+        return reply;
+    }
+
+    @Override public void save(long version, List<Step> steps, String stop) throws IOException {
+        var message = keyed("save",active);
+        message.addProperty("version",version);
+        var rows = new JsonArray();
+        for (Step row : steps) {
+            rows.add(step(row));
+        }
+        message.add("steps",rows);
+        message.addProperty("stop",stop);
+        receipt(message,steps.getFirst().sequence(),steps.getLast().sequence());
+    }
+
+    @Override public void query(long first, long last) throws IOException {
+        var message = keyed("query",active);
+        message.addProperty("first",first);
+        message.addProperty("last",last);
+        recovered = receipt(message,first,last);
+    }
+
+    @Override public void restored(long pc, long through) throws IOException {
+        var message = keyed("restored",active);
+        message.addProperty("pc",hex(pc));
+        message.addProperty("through",through);
+        exchange(message,"ok");
+    }
+
+    @Override public void end(String reason) throws IOException {
+        var message = keyed("end",active);
+        message.addProperty("reason",reason);
+        exchange(message,"snapshot");
+    }
+
+    @Override public Snapshot status() throws IOException {
+        return snapshot(exchange(packet("status"),"snapshot"));
+    }
+
+    @Override public void inspect() throws IOException {
+        exchange(packet("show"),"ok");
+    }
+
+    @Override public void invalidate() throws IOException {
+        exchange(packet("invalidate"),"snapshot");
+    }
+
+    @Override public void close() {
+        try {
+            output.close();
+            if (!process.waitFor(2,TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+            }
+        } catch (IOException failure) {
+            process.destroyForcibly();
+        } catch (InterruptedException stopped) {
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
+        }
+    }
+}

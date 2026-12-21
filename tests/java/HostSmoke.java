@@ -1,0 +1,237 @@
+import docking.action.DockingActionIf;
+import ghidra.GhidraApplicationLayout;
+import ghidra.app.context.ListingActionContext;
+import ghidra.app.events.ProgramActivatedPluginEvent;
+import ghidra.app.services.GoToService;
+import ghidra.framework.Application;
+import ghidra.framework.GhidraApplicationConfiguration;
+import ghidra.framework.plugintool.Plugin;
+import ghidra.framework.plugintool.PluginTool;
+import ghidra.program.database.ProgramDB;
+import ghidra.program.model.address.Address;
+import ghidra.program.model.lang.LanguageID;
+import ghidra.program.util.DefaultLanguageService;
+import ghidra.program.util.ProgramLocation;
+import ghidra.program.util.ProgramSelection;
+import ghidra.util.SecureZipExtractor;
+import ghidra.util.task.TaskMonitor;
+import java.awt.Component;
+import java.awt.Container;
+import java.io.File;
+import java.lang.reflect.Proxy;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.FutureTask;
+import java.util.function.Supplier;
+import javax.swing.AbstractButton;
+import javax.swing.JLabel;
+import javax.swing.SwingUtilities;
+
+/** Install a local verification build in a fresh Ghidra profile and drive its actual actions. */
+public final class HostSmoke {
+    private static final class Tool extends PluginTool {
+        private volatile Address address;
+
+        Tool() {
+            super(null,null,null,"CodeBrowser",true,true,false);
+        }
+
+        @Override public <T> T getService(Class<T> type) {
+            if (type == GoToService.class) {
+                return type.cast(Proxy.newProxyInstance(type.getClassLoader(),new Class<?>[]{type},
+                    (proxy,method,args) -> {
+                        if (method.getName().equals("goTo")) {
+                            address = (Address) args[0];
+                            return true;
+                        }
+                        throw new AssertionError(method);
+                    }));
+            }
+            return super.getService(type);
+        }
+
+        void cleanup() { dispose(); }
+    }
+
+    private static <T> T edt(Supplier<T> code) throws Exception {
+        FutureTask<T> task = new FutureTask<>(code::get);
+        SwingUtilities.invokeAndWait(task);
+        return task.get();
+    }
+
+    private static Component find(Container parent, String name) {
+        for (Component child : parent.getComponents()) {
+            if (name.equals(child.getName())) {
+                return child;
+            }
+            if (child instanceof Container nested) {
+                Component found = find(nested,name);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void click(Container panel, String action) throws Exception {
+        edt(() -> {
+            ((AbstractButton) find(panel,action)).doClick(0);
+            return true;
+        });
+    }
+
+    private static void await(Container panel,String name,String expected) throws Exception {
+        long until = System.nanoTime() + 20_000_000_000L;
+        String value;
+        do {
+            value = edt(() -> ((JLabel) find(panel,name)).getText());
+            if (value.contains(expected)) {
+                return;
+            }
+            Thread.sleep(20);
+        } while (System.nanoTime()<until);
+        throw new AssertionError("Expected " + expected + " in " + value + " status " +
+            edt(() -> ((JLabel)find(panel,"status")).getText()));
+    }
+
+    private static void run(File host, Path source, String backend) throws Exception {
+        GhidraApplicationLayout layout = new GhidraApplicationLayout(host);
+        File extensions = new File(layout.getUserSettingsDir(),"Extensions");
+        if (!extensions.toPath().startsWith(Path.of(System.getProperty("user.home")))) {
+            throw new AssertionError("Smoke test requires a private profile");
+        }
+        Files.createDirectories(extensions.toPath());
+        SecureZipExtractor.extractSecurely(source.toFile(),extensions,256,TaskMonitor.DUMMY);
+        Path module = extensions.toPath().resolve("GhidraRAX");
+        for (String binary : List.of("rax-worker","rax-ui")) {
+            if (!Files.isExecutable(module.resolve("os/linux_x86_64").resolve(binary))) {
+                throw new AssertionError("Not executable after extraction " + binary);
+            }
+        }
+        var config=new GhidraApplicationConfiguration();
+        config.setShowSplashScreen(false);
+        Application.initializeApplication(new GhidraApplicationLayout(host),config);
+        var language=DefaultLanguageService.getLanguageService().getLanguage(new LanguageID("x86:LE:64:default"));
+        var program=new ProgramDB("Fixture",language,language.getDefaultCompilerSpec(),HostSmoke.class);
+        Address address=program.getAddressFactory().getDefaultAddressSpace().getAddress(0x401000);
+        int tx = program.startTransaction("Create synthetic code");
+        try {
+            program.getMemory().createInitializedBlock(".text",address,0x100,(byte)0x90,TaskMonitor.DUMMY,false);
+        } finally {
+            program.endTransaction(tx,true);
+        }
+        long revision=program.getModificationNumber();
+        var tool=edt(Tool::new);
+        URL jar=module.resolve("lib/GhidraRAX.jar").toUri().toURL();
+        try (var loader=new URLClassLoader(new URL[]{jar},HostSmoke.class.getClassLoader())) {
+            var type=loader.loadClass("ghidrarax.bootstrap.GhidraRAXPlugin").asSubclass(Plugin.class);
+            Plugin plugin=edt(() -> {
+                try {
+                    Plugin instance=type.getConstructor(PluginTool.class).newInstance(tool);
+                    tool.addPlugin(instance);
+                    instance.processEvent(new ProgramActivatedPluginEvent("fixture",program));
+                    return instance;
+                } catch (ReflectiveOperationException | ghidra.framework.plugintool.util.PluginException e) {
+                    throw new AssertionError(e);
+                }
+            });
+            Container panel=edt(() -> {
+                DockingActionIf action=tool.getAllActions().stream()
+                    .filter(item -> item.getName().equals("Emulate Selection")).findFirst()
+                    .orElseThrow(() -> new AssertionError("Missing selection action"));
+                var range = new ProgramSelection(address,address.add(11));
+                var location = new ProgramLocation(program,address);
+                var context=new ListingActionContext(null,null,program,location,range,null);
+                if (action.isEnabledForContext(new ListingActionContext(null,null,program,location,
+                        new ProgramSelection(),null))) {
+                    throw new AssertionError("Action enabled for empty selection");
+                }
+                if (!action.isEnabledForContext(context)) {
+                    throw new AssertionError("Action disabled on valid selection");
+                }
+                Address last = address.getAddressSpace().getMaxAddress();
+                var edge = new ListingActionContext(null,null,program,location,
+                    new ProgramSelection(last,last),null);
+                action.actionPerformed(edge);
+                var provider = tool.getComponentProvider("GhidraRAX");
+                var component = provider.getComponent();
+                if (!((JLabel)find(component,"status")).getText().contains("boundary")) {
+                    throw new AssertionError("End-of-space selection wrapped");
+                }
+                ((AbstractButton)find(component,"step")).doClick(0);
+                action.actionPerformed(context);
+                return component;
+            });
+            await(panel,"status","Ready");
+            click(panel,"cancel");
+            click(panel,"step");
+            await(panel,"next","0000000000401004");
+            click(panel,"run");
+            await(panel,"next","000000000040100C");
+            click(panel,"inspect");
+            await(panel,"status","Inspector " + backend);
+            System.out.println("RAX_FRAME " + backend);
+            System.out.flush();
+            long deadline=System.nanoTime()+15_000_000_000L;
+            while (tool.address==null && System.nanoTime()<deadline) {
+                Thread.sleep(30);
+            }
+            if (!address.add(8).equals(tool.address)) {
+                throw new AssertionError("Listing did not receive selected step " + tool.address);
+            }
+            if (program.getModificationNumber()!=revision) {
+                throw new AssertionError("Execution changed the Program");
+            }
+            // A completed run cannot be resumed. A subsequent external edit
+            // invalidates even navigation to the still-visible Inspector row.
+            click(panel,"step");
+            await(panel,"status","Stopped ·");
+            int edit = program.startTransaction("External edit");
+            try {
+                program.getMemory().setByte(address,(byte)0x91);
+            } finally {
+                program.endTransaction(edit,true);
+            }
+            click(panel,"step");
+            await(panel,"status","Program changed");
+            System.out.println("RAX_STALE " + backend);
+            System.out.flush();
+            await(panel,"status","Navigation blocked");
+            edt(() -> {
+                var action=tool.getAllActions().stream().filter(item ->
+                    item.getName().equals("Emulate Selection")).findFirst().orElseThrow();
+                action.actionPerformed(new ListingActionContext(null,null,program,
+                    new ProgramLocation(program,address),new ProgramSelection(address,address.add(11)),null));
+                plugin.processEvent(new ProgramActivatedPluginEvent("fixture",null));
+                tool.removePlugins(List.of(plugin));
+                return true;
+            });
+            long deadlineClose=System.nanoTime()+5_000_000_000L;
+            while (ProcessHandle.current().descendants().anyMatch(ProcessHandle::isAlive)) {
+                if (System.nanoTime()>deadlineClose) {
+                    throw new AssertionError("Plugin leaked a child process");
+                }
+                Thread.sleep(25);
+            }
+            edt(() -> true);
+            System.out.println("RAX_HOST_OK "+Application.getApplicationVersion()+" "+backend+" "+tool.address);
+        } finally {
+            edt(() -> { tool.cleanup(); return true; });
+            program.release(HostSmoke.class);
+        }
+    }
+
+    public static void main(String[] args) {
+        try {
+            run(new File(args[0]),Path.of(args[1]),args[2]);
+            System.exit(0);
+        } catch (Throwable error) {
+            error.printStackTrace(System.err);
+            System.exit(1);
+        }
+    }
+}

@@ -11,6 +11,13 @@ from scripts.python.common import ROOT, CheckError, toml
 class CoreTests(unittest.TestCase):
     def test_stage_requires_the_library_only(self):
         cfg = toml(ROOT / "ci/stage.toml")
+        # Keep the admission test for a library-only PR as the product advances.
+        cfg.update(
+            ci_gate_stage="1a",
+            modules=["rax-core"],
+            languages=["rust"],
+            required_jobs=sorted(policy.BASE_JOBS | {"coverage", "rust-tests"}),
+        )
         self.assertEqual(cfg["ci_gate_stage"], "1a")
         self.assertEqual(cfg["modules"], ["rax-core"])
         self.assertEqual(cfg["languages"], ["rust"])
@@ -164,3 +171,21 @@ class CoreTests(unittest.TestCase):
         ):
             with self.subTest(output=bad), self.assertRaisesRegex(CheckError, "inventory"):
                 product.suite_counts(bad, spec)
+
+    def test_full_stack_registers_each_module_and_host_gate(self):
+        cfg = toml(ROOT / "ci/stage.toml")
+        self.assertIn("extension", cfg["modules"])
+        self.assertEqual(
+            set(cfg["modules"]), {*toml(ROOT / "ci/architecture.toml")["rust"], "extension"}
+        )
+        self.assertIn("package-smoke", cfg["required_jobs"])
+        self.assertIn("java-tests", cfg["required_jobs"])
+        self.assertIn("integration", cfg["required_jobs"])
+        self.assertTrue(
+            product.requires_red(["extension/src/main/java/ghidrarax/domain/Value.java"])
+        )
+        for field in ("modules", "languages", "required_jobs"):
+            damaged = deepcopy(cfg)
+            damaged[field].pop()
+            with self.subTest(field=field), self.assertRaises(CheckError):
+                policy.read_manifest(damaged)

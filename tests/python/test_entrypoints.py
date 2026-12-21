@@ -78,7 +78,11 @@ class EntryPoints(unittest.TestCase):
         )
         receipt = json.loads((self.report / "preflight.json").read_text())
         self.assertEqual(receipt["event"], "workflow_dispatch")
-        self.assertEqual(receipt["stage"], "1a")
+        from scripts.python.policy import SUPPORTED
+
+        self.assertEqual(receipt["stage"], SUPPORTED)
+        self.assertIn("package-smoke", receipt["jobs"])
+        self.assertIn("java-tests", receipt["jobs"])
         self.assertFalse(receipt["product_zip"])
         self.assertFalse(receipt["red_required"])
         self.assertIn("coverage", receipt["jobs"])

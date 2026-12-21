@@ -1,0 +1,32 @@
+package ghidrarax.application.execution;
+
+import static ghidrarax.application.execution.Model.*;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** Cancellation belongs to the current execution. History selection grants no new authority. */
+public final class RunGuard {
+    private enum Phase { IDLE, ACTIVE, CANCELLED }
+    private final AtomicReference<Phase> phase = new AtomicReference<>(Phase.IDLE);
+    private final Target target;
+
+    public RunGuard(Target target) { this.target = target; }
+
+    public void start() { phase.set(Phase.ACTIVE); }
+    public void cancel() { phase.compareAndSet(Phase.ACTIVE,Phase.CANCELLED); }
+    public void finish() { phase.set(Phase.IDLE); }
+    public boolean stopped(boolean live) {
+        return !live || phase.get() == Phase.CANCELLED;
+    }
+
+    public boolean current(boolean owner,long revision) {
+        return owner && target.revision()==revision;
+    }
+
+    public boolean permits(boolean live,Snapshot snapshot,Location location) {
+        return live && location.session()==target.session() && location.run()==snapshot.run()
+            && location.program().equals(target.program()) && location.revision()==target.revision()
+            && location.space().equals(target.space())
+            && snapshot.steps().stream().anyMatch(step -> step.sequence()==location.sequence()
+                && step.input().pc()==location.pc());
+    }
+}

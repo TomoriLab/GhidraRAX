@@ -11,5 +11,7 @@
 - The verification workflow checks the compiled instruction contracts,
   replays selected failing assertions on product PRs and measures line,
   function, region and branch coverage for the library.
-
-The Ghidra extension and installation ZIP are still in development.
+- A Swing docking panel and a read-only GPUI Inspector connect to a local
+  worker through bounded messages. Stage 1b uses an explicitly marked fixture.
+- The extension checks include JUnit, private X11 and Wayland windows, a
+  temporary Ghidra profile, rollback and lost-acknowledgement tests.

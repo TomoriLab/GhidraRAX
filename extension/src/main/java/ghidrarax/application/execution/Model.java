@@ -25,6 +25,20 @@ public final class Model {
             List<Range> unknown) {
         public Cell {
             unknown = List.copyOf(unknown);
+            long covered = known;
+            for (Range range : unknown) {
+                if (!range.reason.equals("missing_input") && !range.reason.equals("arch_undefined")) {
+                    throw new IllegalArgumentException("Unrecognized bit reason");
+                }
+                long part = Knowledge.interval(range.start, range.length, width);
+                if ((part & covered) != 0) {
+                    throw new IllegalArgumentException("Overlapping bit reasons");
+                }
+                covered |= part;
+            }
+            if (covered != Knowledge.mask(width) || (bits & ~known) != 0) {
+                throw new IllegalArgumentException("Invalid value or incomplete mask");
+            }
         }
 
         public static Cell constant(String name, int width, long bits) {

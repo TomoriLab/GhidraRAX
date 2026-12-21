@@ -98,7 +98,7 @@ def _layer(package: str, rules: dict) -> str:
     return parts[1]
 
 
-def check_java(sources: Path):
+def check_java(sources: Path, *, classpath=None):
     rules = policy()["java"]
     java = sorted(sources.rglob("*.java"))
     inner = []
@@ -122,7 +122,8 @@ def check_java(sources: Path):
         classes = tmp / "classes"
         args = [JDK / "javac", "-proc:none", "--release", "25", "-Xlint:all", "-Werror"]
         run([*args, "--limit-modules", "java.base", "-d", tmp / "base", *inner])
-        run([*args, "-d", classes, *java])
+        options = ["-classpath", classpath] if classpath else []
+        run([*args, *options, "-d", classes, *java])
         own = {}
         for file in classes.rglob("*.class"):
             name = ".".join(file.relative_to(classes).with_suffix("").parts)
@@ -130,7 +131,17 @@ def check_java(sources: Path):
         require(own, "no Java classes compiled")
         jar = tmp / "check.jar"
         run([JDK / "jar", "--create", "--file", jar, "-C", classes, "."])
-        listing = run([JDK / "jdeps", "-verbose:class", "-filter:none", jar])
+        listing = run(
+            [
+                JDK / "jdeps",
+                "--multi-release",
+                "25",
+                *options,
+                "-verbose:class",
+                "-filter:none",
+                jar,
+            ]
+        )
         checked_classes = set()
         for line in listing.splitlines():
             if not line.startswith(" ") or " -> " not in line:

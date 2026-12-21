@@ -70,7 +70,7 @@ def _counters(element):
     return values
 
 
-def check_java(path, expected, *, branch_probe=False):
+def check_java(path, expected, *, branch_probe=False, declarations=frozenset()):
     try:
         root = ET.parse(path).getroot()
         classes = root.findall(".//class")
@@ -79,9 +79,14 @@ def check_java(path, expected, *, branch_probe=False):
             root.tag == "report" and names and names == expected and len(classes) == len(names),
             "JaCoCo class inventory mismatch",
         )
+        declared = {item.get("name") for item in classes if not item.findall("counter")}
+        require(declared == set(declarations), "unexpected Java class without counters")
         totals = _counters(root)
         aggregate = {key: 0 for key in totals}
         for element in classes:
+            if element.get("name") in declared:
+                require(not element.findall("method"), "executable Java class missing counters")
+                continue
             actual = _counters(element)
             if branch_probe:
                 require(actual["BRANCH"] == 2, "expected two BRANCH outcomes in control class")
@@ -100,7 +105,17 @@ def check_java(path, expected, *, branch_probe=False):
                 aggregate[key] += actual[key]
         # Java classes can share lines in one source file. Count these once per source.
         sources = root.findall(".//sourcefile")
-        aggregate["LINE"] = sum(_counters(e)["LINE"] for e in (sources or classes))
+        lines = 0
+        tags = {name.split("/")[-1] + ".java" for name in declared}
+        for source in sources or classes:
+            if not source.findall("counter"):
+                require(
+                    source.get("name") in tags and not source.findall("line"),
+                    "empty Java source counters",
+                )
+            else:
+                lines += _counters(source)["LINE"]
+        aggregate["LINE"] = lines
         for key, count in aggregate.items():
             require(
                 count == totals[key], f"{key}: detail sum {count} differs from total {totals[key]}"

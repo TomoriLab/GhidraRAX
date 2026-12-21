@@ -1,7 +1,5 @@
-# For the first library PR the commit adding this manifest is the RED skeleton.
-# For an existing API use mode = "existing" and replay new tests on the PR base.
-mode = "new"
-introduced = "crates/rax-core/Cargo.toml"
+# Each marker is the commit which introduces a compilable skeleton and its tests.
+mode = "series"
 
 [assertions]
 "bitwise.identical_read_resolves_xor" = "self-xor-mask"
@@ -10,3 +8,22 @@ introduced = "crates/rax-core/Cargo.toml"
 "values.only_fully_defined_values_can_be_consumed" = "partial-read"
 "session.step_and_resume_share_one_run" = "step-start"
 "ports.compares_declared_contracts_with_reviewed_matrix" = "port-contract-count"
+"trace.repeated_pc_keeps_each_committed_step" = "first-commit"
+"execution.one_request_can_commit_multiple_batches_exactly_once" = "run-accepted"
+"transport.fragmented_frames_and_fixed_width_values" = "nonempty-frame"
+"transport.peer_identity_and_read_only_capabilities_are_mandatory" = "hello-role"
+"worker.identifies_the_worker_without_a_session" = "worker-version"
+"inspector.identifies_the_inspector_without_a_display" = "inspector-version"
+"ghidrarax.application.execution.SessionTest.storesOnlyConfirmedSteps" = "confirmed one step"
+
+[[steps]]
+marker = "crates/rax-core/Cargo.toml"
+modules = ["rax-core"]
+
+[[steps]]
+marker = "crates/rax-application/Cargo.toml"
+modules = ["rax-analysis","rax-application","rax-protocol","rax-worker","rax-ui"]
+
+[[steps]]
+marker = "extension/build.gradle"
+modules = ["extension"]

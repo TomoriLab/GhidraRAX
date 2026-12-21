@@ -1,4 +1,4 @@
-# Only the test toolchain is installed at stage 0.
+# Pinned build, host and verification tools for the extension.
 [versions]
 node = "26.15.1"
 jacoco = "0.8.16"
@@ -48,7 +48,7 @@ host = "linux-x86_64"
 architectures = ["x86:LE:64:default", "AARCH64:LE:64:v8A"]
 abi = ["System V AMD64", "AAPCS64"]
 
-# Installation profiles are locked here, but need no product ZIP at stage 0.
+# The same extension bytes must load under each required host profile.
 [hosts.official]
 ghidra = "12.2"
 jdk = "tools.jdk"
@@ -69,3 +69,14 @@ jdk = "29~3ea-1"
 "x86-64.sla" = "de384b094f2a72cf0f91a9e5de4d171237b9fb39a21fcad916a32abeffed1e19"
 "ia.sinc" = "32a723931726561212b1f51c05d0d4324e880c4a49958e16bdc80e5066e98115"
 "AARCH64.sla" = "7d48076e27f5cd81d24be3dbbf21ea2e5cc3b84f9559e03e6446908d19f804c5"
+
+[tools.junit]
+version = "1.13.4"
+url = "https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.13.4/junit-platform-console-standalone-1.13.4.jar"
+sha256 = "3fdfc37e29744a9a67dd5365e81467e26fbde0b7aa204e6f8bbe79eeaa7ae892"
+
+# The host Gson JAR refers to these annotations at compile time.
+[tools.annotations]
+version = "2.41.0"
+url = "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.41.0/error_prone_annotations-2.41.0.jar"
+sha256 = "a56e782b5b50811ac204073a355a21d915a2107fce13ec711331ad036f660fcc"

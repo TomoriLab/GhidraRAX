@@ -1,49 +1,69 @@
-"""The library-only 1a gate. Cargo and LLVM must report actual product inputs."""
+"""Product membership, source identity and execution counts for Cargo and the extension."""
 
 from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
-from . import coverage, version
-from .bootstrap import RUST, checked
-from .common import REPORTS, ROOT, CheckError, require, run, sha256, toml, write_json
+from . import version
+from .bootstrap import RUST
+from .common import REPORTS, ROOT, CheckError, require, run, sha256, toml
 
 MODULE = "rax-core"
-CRATE = Path("crates") / MODULE
+RUST_MODULES = tuple(toml(ROOT / "ci/architecture.toml")["rust"])
+MODULES = (*RUST_MODULES, "extension")
 METRICS = ("lines", "functions", "regions", "branches")
+JAVA_METRICS = ("LINE", "METHOD", "INSTRUCTION", "BRANCH")
 NIGHTLY = RUST["versions"]["nightly"]
-SEMANTIC_SUITES = ("values", "bitwise", "ports")
+JAVA_TOOL = "JaCoCo-" + toml(ROOT / "ci/toolchains.toml")["versions"]["jacoco"]
+SEMANTIC_SUITES = ("values", "bitwise", "ports", "execution", "trace")
+DISPLAY_UNIT = "display"
+ALLOWED_EXTERNAL = {"rax-ui": {"gpui", "gpui_platform"}, "rax-protocol": {"serde", "serde_json"}}
+
+
+def suite_files(rust):
+    return {
+        name: Path("crates")
+        / owner
+        / "tests"
+        / ("unit" if name == DISPLAY_UNIT else "")
+        / (name + ".rs")
+        for name, owner in rust["owners"].items()
+    }
 
 
 def inventory(config, paths):
-    sources = set(config["rust"]["sources"])
-    tests = config["rust"]["tests"]
+    rust = config["rust"]
+    sources = set(rust["sources"])
+    tests = rust["tests"]
+    require(sources and len(sources) == len(rust["sources"]), "empty or duplicate Rust inventory")
     require(
-        sources and len(sources) == len(config["rust"]["sources"]),
-        "empty or duplicate Rust inventory",
-    )
-    require(
-        all(Path(p).parent.is_relative_to(CRATE / "src") and p.endswith(".rs") for p in sources),
+        all(
+            len(Path(p).parts) >= 4
+            and Path(p).parts[0] == "crates"
+            and Path(p).parts[1] in RUST_MODULES
+            and Path(p).parts[2] == "src"
+            and p.endswith(".rs")
+            for p in sources
+        ),
         "invalid Rust source path",
     )
-    require(set(SEMANTIC_SUITES) <= tests.keys(), "missing Rust semantic suite")
+    require(set(rust["declarations"]) < sources, "unregistered Rust declarations")
+    require(
+        set(SEMANTIC_SUITES) <= tests.keys() == rust["owners"].keys(), "missing Rust semantic suite"
+    )
     for name, methods in tests.items():
         require(
             re.fullmatch(r"[a-z][a-z0-9_]*", name)
             and methods
-            and len(set(methods)) == len(methods),
+            and len(set(methods)) == len(methods)
+            and rust["owners"][name] in RUST_MODULES,
             "invalid Rust test inventory",
         )
-    expected = (
-        sources
-        | {str(CRATE / "tests" / (name + ".rs")) for name in tests}
-        | {"Cargo.toml", "Cargo.lock", str(CRATE / "Cargo.toml")}
-    )
+    expected = sources | set(map(str, suite_files(rust).values())) | {"Cargo.toml", "Cargo.lock"}
+    expected.update(f"crates/{name}/Cargo.toml" for name in RUST_MODULES)
     actual = {
         str(p)
         for p in paths
@@ -51,38 +71,50 @@ def inventory(config, paths):
         and (p.suffix == ".rs" or p.name in {"Cargo.toml", "Cargo.lock"})
     }
     require(expected == actual, f"Rust inventory mismatch: {sorted(actual ^ expected)}")
+    java = config["java"]
+    jpaths = set(java["sources"] + java["test_sources"])
+    discovered = {str(p) for p in paths if p.parts[0] == "extension" and p.suffix == ".java"}
     require(
-        expected <= set(config["required_tests"] + config["required_files"]),
-        "unregistered required Rust file",
+        jpaths == discovered and all(java["tests"].values()),
+        f"Java inventory mismatch: {sorted(jpaths ^ discovered)}",
+    )
+    require(
+        (expected | jpaths) <= set(config["required_tests"] + config["required_files"]),
+        "unregistered required product file",
     )
 
 
 def identity(config, root=ROOT):
-    """Bind local evidence to the actual source bytes even on a dirty checkout."""
+    """A local worktree may contain uncommitted inputs. Bind every job to the same bytes."""
     info = version.declaration(root)
     require(
         info["protocol_version"] == 1 and info["schema_version"] == 1,
         "unexpected initial protocol or schema",
     )
-    package = toml(root / CRATE / "Cargo.toml")["package"]
-    require(package["version"] == {"workspace": True}, "rax-core must inherit version")
-    require(package.get("publish") is False, "publication must remain disabled")
+    for name in RUST_MODULES:
+        pkg = toml(root / "crates" / name / "Cargo.toml")["package"]
+        require(
+            pkg["name"] == name and pkg["version"] == {"workspace": True},
+            f"{name} must inherit version",
+        )
+        require(pkg.get("publish") is False, "publication must remain disabled")
+    packages = toml(root / "Cargo.lock")["package"]
+    local = [p for p in packages if "source" not in p]
     require(
-        toml(root / "Cargo.lock")["package"]
-        == [{"name": MODULE, "version": info["product_version"]}],
-        "unexpected 1a package inventory or lock version",
+        sorted(p["name"] for p in local) == sorted(RUST_MODULES)
+        and all(p["version"] == info["product_version"] for p in local),
+        "workspace lock version or membership mismatch",
     )
-    paths = {
-        "Cargo.toml",
-        "Cargo.lock",
-        str(CRATE / "Cargo.toml"),
-        "rust-toolchain.toml",
-        ".cargo/config.toml",
-        ".cargo/ci.toml",
-        "docs/engine-port-matrix.csv",
-        *config["rust"]["sources"],
-    }
-    paths.update(str(CRATE / "tests" / (test + ".rs")) for test in config["rust"]["tests"])
+    require(
+        all(
+            p.get("source") == "registry+https://github.com/rust-lang/crates.io-index"
+            and re.fullmatch("[0-9a-f]{64}", p.get("checksum", ""))
+            for p in packages
+            if "source" in p
+        ),
+        "unverified external Cargo source",
+    )
+    paths = set(config["required_files"] + config["required_tests"])
     hashes = {name: sha256(root / name) for name in paths}
     digest = hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
     return {**info, "source_sha256": digest}
@@ -91,23 +123,39 @@ def identity(config, root=ROOT):
 def workspace():
     data = json.loads(run(["cargo", "rax-metadata", "--offline"]))
     info = version.workspace(ROOT, metadata=data)
-    members = [p for p in data["packages"] if p["id"] in data["workspace_members"]]
-    require([p["name"] for p in members] == [MODULE], "unexpected product members")
-    package = members[0]
-    require(
-        package["publish"] == [] and package["license"] == "MIT" and package["edition"] == "2024",
-        "unexpected 1a Cargo publication, license or edition",
-    )
-    require(
-        Path(package["manifest_path"]) == ROOT / CRATE / "Cargo.toml", "unexpected product path"
-    )
-    require(not package["dependencies"], "1a has no approved dependencies")
-    cfg = toml(ROOT / "ci/stage.toml")["rust"]
-    targets = {tuple(t["kind"] + [t["name"]]) for t in package["targets"]}
-    expected = {("lib", "rax_core")} | {("test", name) for name in cfg["tests"]}
-    require(targets == expected, f"unexpected Cargo targets: {targets ^ expected}")
+    members = {p["name"]: p for p in data["packages"] if p["id"] in data["workspace_members"]}
+    require(members.keys() == set(RUST_MODULES), "unexpected product members")
+    rust = toml(ROOT / "ci/stage.toml")["rust"]
+    graph = toml(ROOT / "ci/architecture.toml")["rust"]
+    for name, package in members.items():
+        require(
+            package["publish"] == []
+            and package["license"] == "MIT"
+            and package["edition"] == "2024",
+            f"{name}: unexpected Cargo publication, license or edition",
+        )
+        require(
+            Path(package["manifest_path"]) == ROOT / "crates" / name / "Cargo.toml",
+            f"{name}: unexpected product path",
+        )
+        deps = {dep["name"] for dep in package["dependencies"]}
+        require(
+            deps == set(graph[name]) | ALLOWED_EXTERNAL.get(name, set()),
+            f"{name}: unapproved dependency set {deps}",
+        )
+        targets = {tuple(t["kind"] + [t["name"]]) for t in package["targets"]}
+        expected = {
+            ("test", test)
+            for test, owner in rust["owners"].items()
+            if owner == name and test != DISPLAY_UNIT
+        }
+        if name != "rax-ui":
+            expected.add(("lib", name.replace("-", "_")))
+        if name in version.BINS:
+            expected.add(("bin", name))
+        require(targets == expected, f"{name}: unexpected Cargo targets {targets ^ expected}")
     print(
-        f"{MODULE} {info['product_version']}, protocol {info['protocol_version']}, schema {info['schema_version']}"
+        f"{len(members)} crates, {info['product_version']}, protocol {info['protocol_version']}, schema {info['schema_version']}"
     )
     return info
 
@@ -129,20 +177,22 @@ def test_counts(output, expected):
     return len(found)
 
 
-def suite_counts(output, spec):
+def suite_counts(output, spec, owners=None):
     """Check each test binary instead of accepting an aggregate pass count."""
     counts = {}
     for block in re.split(r"(?m)^[ \t]*(?:Running |Doc-tests )", output)[1:]:
         target = re.match(r"tests/(\w+)\.rs ", block)
-        if not target:
-            # The library's unit-test and rustdoc harnesses currently own no cases.
+        if target:
+            name = target[1]
+        elif re.match(r"unittests src/main\.rs .*[/\\]rax_ui-", block):
+            name = DISPLAY_UNIT
+        else:
             require(
                 "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;"
                 in block,
                 "unexpected test binary in Cargo inventory",
             )
             continue
-        name = target[1]
         require(
             name in spec and name not in counts, f"unexpected or repeated {name} in Cargo inventory"
         )
@@ -151,11 +201,12 @@ def suite_counts(output, spec):
         counts and counts.keys() == spec.keys(),
         f"Cargo inventory mismatch: {counts.keys() ^ spec.keys()}",
     )
-    return {f"{MODULE}.{name}": count for name, count in counts.items()}
+    return {f"{(owners or {}).get(name, MODULE)}.{name}": count for name, count in counts.items()}
 
 
 def cargo_tests(*, semantic=False):
-    spec = toml(ROOT / "ci/stage.toml")["rust"]["tests"]
+    rust = toml(ROOT / "ci/stage.toml")["rust"]
+    spec = rust["tests"]
     command = ["cargo", "rax-test", "--offline"]
     if semantic:
         spec = {name: spec[name] for name in SEMANTIC_SUITES}
@@ -164,96 +215,54 @@ def cargo_tests(*, semantic=False):
     log = REPORTS / ("semantic-rust.log" if semantic else "rust-tests.log")
     log.parent.mkdir(parents=True, exist_ok=True)
     try:
-        output = run([*command, "--", "--test-threads=1", "--show-output"])
+        output = run([*command, "--", "--test-threads=1", "--show-output"], timeout=1200)
     except CheckError as error:
         log.write_text(str(error))
         raise
     log.write_text(output)
-    counts = suite_counts(output, spec)
+    counts = suite_counts(output, spec, rust["owners"])
     for name, count in counts.items():
         print(f"{name}: {count} passed")
     return counts
 
 
-def check_measurement(data, revision):
+def check_measurement(data, revision, module=MODULE):
     require(
         isinstance(data, dict)
-        and data.get("module") == MODULE
-        and data.get("toolchain") == NIGHTLY
+        and data.get("module") == module
+        and data.get("toolchain") == (JAVA_TOOL if module == "extension" else NIGHTLY)
         and data.get("revision") == revision,
         "coverage identity or revision mismatch",
     )
     digest = data.get("report_sha256")
     require(isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest), "missing LLVM digest")
     metrics = data.get("metrics")
-    require(isinstance(metrics, dict) and set(metrics) == set(METRICS), "missing coverage metrics")
+    require(
+        isinstance(metrics, dict)
+        and set(metrics) == set(JAVA_METRICS if module == "extension" else METRICS),
+        "missing coverage metrics",
+    )
     for name, values in metrics.items():
         require(
             isinstance(values, dict)
             and type(values.get("count")) is int
             and type(values.get("covered")) is int
             and 0 < values["count"] == values["covered"],
-            f"{MODULE}: incomplete {name} coverage {values}",
+            f"{module}: incomplete {name} coverage {values}",
         )
 
 
-def measure(revision):
-    checked("cargo-llvm-cov")
+def check_modules(data, revision):
     require(
-        run(["cargo", "llvm-cov", "--version"]).strip()
-        == "cargo-llvm-cov " + RUST["versions"]["cargo_llvm_cov"],
-        "wrong cargo-llvm-cov",
+        isinstance(data, dict) and data.keys() == set(MODULES), "coverage: missing product module"
     )
-    spec = toml(ROOT / "ci/stage.toml")["rust"]
-    files = {ROOT / p for p in spec["sources"]}
-    report = REPORTS / "rax-core-llvm.json"
-    report.unlink(missing_ok=True)
-    with TemporaryDirectory(prefix="ghidrarax-profile-") as d:
-        # Fresh build and profile roots prevent reuse across toolchains or revisions.
-        env = dict(os.environ, RUSTUP_TOOLCHAIN=NIGHTLY, CARGO_TARGET_DIR=d)
-        out = run(
-            ["cargo", "rax-coverage", "--workspace", "--offline", "--output-path", report],
-            env=env,
-            timeout=360,
-        )
-        (REPORTS / "coverage-tests.log").write_text(out)
-        detail = run(["cargo", "llvm-cov", "report", "--branch", "--show-missing-lines"], env=env)
-        (REPORTS / "missing-lines.log").write_text(detail)
-        run(
-            [
-                "cargo",
-                "llvm-cov",
-                "report",
-                "--branch",
-                "--html",
-                "--output-dir",
-                REPORTS / "coverage",
-            ],
-            env=env,
-        )
-    suite_counts(out, spec["tests"])
-    require(
-        (REPORTS / "coverage/html/index.html").stat().st_size > 0 and detail.strip(),
-        "incomplete coverage reports",
-    )
-    coverage.check_rust(report, files)
-    totals = json.loads(report.read_text())["data"][0]["totals"]
-    metrics = {name: {k: totals[name][k] for k in ("count", "covered")} for name in METRICS}
-    proof = {
-        "module": MODULE,
-        "revision": revision,
-        "toolchain": NIGHTLY,
-        "report_sha256": sha256(report),
-        "metrics": metrics,
-    }
-    check_measurement(proof, revision)
-    write_json(REPORTS / "rax-core-coverage.json", proof)
-    print(MODULE, ", ".join(f"{k} {v['covered']}/{v['count']}" for k, v in metrics.items()))
-    return {MODULE: len(files)}, proof
+    for name in MODULES:
+        check_measurement(data[name], revision, name)
 
 
 def requires_red(changed):
     return any(
-        path.startswith("crates/") or path in {"Cargo.toml", "Cargo.lock", "ci/red.toml"}
+        path.startswith(("crates/", "extension/"))
+        or path in {"Cargo.toml", "Cargo.lock", "ci/red.toml"}
         for path in changed
     )

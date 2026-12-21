@@ -1,0 +1,133 @@
+package ghidrarax.infrastructure.ipc;
+
+import static ghidrarax.application.execution.Model.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.google.gson.JsonObject;
+import ghidrarax.application.execution.Session;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.SocketTimeoutException;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+
+public final class WorkerFailureTest {
+    private static final String HELLO = """
+        {"op":"hello","role":"worker","build":{},"capabilities":["masked-values","step-history"]}
+        """;
+    private static final String KEY = """
+        {"session":0,"run":0,"request":0}
+        """;
+    private static final String RECEIPT = """
+        {"op":"receipt","key":%s,"first":1,"last":2,"version":1}
+        """.formatted(KEY);
+
+    private static final class Peer extends Process {
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        final CountDownLatch release = new CountDownLatch(1);
+        int closeMode;
+        boolean killed;
+
+        Peer(String... replies) throws IOException {
+            for (String data : replies) {
+                Frames.write(new DataOutputStream(bytes), Frames.JSON.fromJson(data,JsonObject.class));
+            }
+        }
+
+        WorkerClient start() throws IOException {
+            return new WorkerClient(new JsonObject(),this,ignored -> {},ignored -> {},250);
+        }
+
+        @Override public OutputStream getOutputStream() {
+            return new ByteArrayOutputStream() {
+                @Override public void close() throws IOException {
+                    release.countDown();
+                    if (closeMode == 1) { throw new IOException("broken writer"); }
+                }
+            };
+        }
+        @Override public InputStream getInputStream() {
+            var input = new ByteArrayInputStream(bytes.toByteArray());
+            return new InputStream() {
+                @Override public int read() throws IOException {
+                    int next = input.read();
+                    if (next == -1) {
+                        try {
+                            release.await();
+                        } catch (InterruptedException error) {
+                            throw new IOException(error);
+                        }
+                    }
+                    return next;
+                }
+                @Override public void close() throws IOException {
+                    throw new IOException("reader already gone");
+                }
+            };
+        }
+        @Override public InputStream getErrorStream() { return InputStream.nullInputStream(); }
+        @Override public int waitFor() { return 0; }
+        @Override public boolean waitFor(long timeout,TimeUnit unit) throws InterruptedException {
+            if (closeMode == 2) { throw new InterruptedException("test interrupt"); }
+            return closeMode != 3;
+        }
+        @Override public int exitValue() { return 0; }
+        @Override public void destroy() { killed = true; }
+    }
+
+    @Test public void requiresTheRightProcessAndCapabilities() throws Exception {
+        for (String bad : List.of(HELLO.replace("worker","host"),
+                HELLO.replace("masked-values","no-masks"), HELLO.replace("{}", "{\"x\":1}"),
+                HELLO.replace("hello","other"))) {
+            var process = new Peer(bad);
+            assertThrows(IOException.class,process::start);
+        }
+        try (var peer = new Peer(HELLO,"{\"op\":\"error\",\"reason\":\"Storage\"}").start()) {
+            assertThrows(Session.StorageFailure.class,peer::status);
+        }
+    }
+
+    @Test public void refusesAlteredKeysAndBatchBounds() throws Exception {
+        for (String wrong : List.of(RECEIPT.replace("\"session\":0","\"session\":1"),
+                RECEIPT.replace("\"first\":1","\"first\":2"),RECEIPT.replace("\"last\":2","\"last\":3"))) {
+            try (var peer = new Peer(HELLO,wrong).start()) {
+                assertThrows(IOException.class,()->peer.query(1,2));
+            }
+        }
+        try (var peer = new Peer(HELLO,"{\"op\":\"decision\",\"key\":{}}","{\"op\":\"ok\"}").start()) {
+            assertThrows(IOException.class,()->peer.decide(2,new Input(1,List.of(),List.of())));
+            peer.restored(0,0);
+        }
+    }
+
+    @Test public void timeoutInterruptedWaitAndUnresponsiveChild() throws Exception {
+        try (var peer = new Peer(HELLO).start()) {
+            assertThrows(SocketTimeoutException.class,peer::status);
+            Thread.currentThread().interrupt();
+            assertThrows(IOException.class,peer::status);
+            assertTrue(Thread.interrupted());
+        }
+        for (int mode=1;mode<=3;mode++) {
+            var process = new Peer(HELLO);
+            var client = process.start();
+            process.closeMode=mode;
+            client.close();
+            assertEquals(mode==2,Thread.interrupted());
+            assertTrue(process.killed);
+        }
+    }
+
+    @Test public void lateReceiptAfterRecoveryCannotPoisonTheNextReply() throws Exception {
+        try (var peer = new Peer(HELLO,RECEIPT,RECEIPT,RECEIPT,"{\"op\":\"ok\"}").start()) {
+            peer.query(1,2);
+            peer.query(1,2);
+            peer.restored(0,2);
+        }
+    }
+}

@@ -67,7 +67,7 @@ class ReceiptTests(unittest.TestCase):
     def test_receipts_are_bound_to_job_policy_and_implementation(self):
         import json
 
-        from scripts.python import product
+        from scripts.python import distribution, product, version
         from scripts.python.common import ROOT, sha256
         from scripts.python.policy import SUPPORTED, active_jobs, check_receipts
 
@@ -116,12 +116,37 @@ class ReceiptTests(unittest.TestCase):
             "metrics": {key: {"count": 2, "covered": 2} for key in product.METRICS},
             "report_sha256": "a" * 64,
         }
+        proof = {name: {**proof, "module": name} for name in product.RUST_MODULES}
+        proof["extension"] = {
+            "revision": revision,
+            "module": "extension",
+            "metrics": {k: {"count": 1, "covered": 1} for k in product.JAVA_METRICS},
+            "toolchain": product.JAVA_TOOL,
+            "report_sha256": "b" * 64,
+        }
+        metadata = distribution.info(revision)
+        archive = {
+            "build": metadata,
+            "filename": version.filename(metadata),
+            "sha256": "c" * 64,
+            "installations": {
+                f"{host}.{backend}": "c" * 64
+                for host in distribution.hosts(cfg)
+                for backend in distribution.BACKENDS
+            },
+        }
+        completed["package-smoke"] = package(
+            {**summary("package-smoke"), "archive": archive, "product_zip": True}
+        )
         completed["coverage"] = package(
             {**summary("coverage"), "coverage": "100%", "measurement": proof}
         )
-        self.assertEqual(check_receipts(completed, revision, "local"), 8)
+        self.assertEqual(check_receipts(completed, revision, "local"), len(required) - 1)
         skipped = {"result": "skipped", "outputs": {}}
-        self.assertEqual(check_receipts({**completed, "red-proof": skipped}, revision, "local"), 8)
+        self.assertEqual(
+            check_receipts({**completed, "red-proof": skipped}, revision, "local"),
+            len(required) - 1,
+        )
         for job in required - {"quality-gate"}:
             with self.subTest(skip=job), self.assertRaisesRegex(CheckError, job):
                 check_receipts({**completed, job: skipped}, revision, "local")
@@ -156,6 +181,16 @@ class ReceiptTests(unittest.TestCase):
             ("coverage", "coverage", "pending"),
             ("coverage", "measurement", {**proof, "metrics": {}}),
             ("rust-tests", "counts", {}),
+            ("java-tests", "counts", {}),
+            ("package-smoke", "archive", {**archive, "installations": {}}),
+            (
+                "package-smoke",
+                "archive",
+                {**archive, "build": {**metadata, "source_revision": "x"}},
+            ),
+            ("package-smoke", "product_zip", False),
+            ("coverage", "measurement", {k: v for k, v in proof.items() if k != "rax-ui"}),
+            ("integration", "counts", {}),
             ("preflight", "jobs", []),
             ("preflight", "jobs", sorted(required)[:-1]),
             ("semantic-checks", "count", 1),

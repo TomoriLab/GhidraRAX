@@ -1,0 +1,173 @@
+package ghidrarax.presentation.execution;
+
+import static ghidrarax.application.execution.Model.*;
+
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Consumer;
+import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JTable;
+import javax.swing.JTextArea;
+import javax.swing.JToggleButton;
+import javax.swing.ListSelectionModel;
+import javax.swing.table.AbstractTableModel;
+
+/** Read-only history. A row selection never moves the host Listing. */
+public final class RunPanel extends JPanel {
+    private static final long serialVersionUID = 1L;
+    private final JLabel status = new JLabel();
+    private final JLabel next = new JLabel();
+    private final JToggleButton header = new JToggleButton("Execution history",true);
+    private final JTextArea raw = new JTextArea();
+    private final Steps rows = new Steps();
+    private final JTable table = new JTable(rows);
+    private final JToggleButton changed = new JToggleButton("Changes only");
+
+    public RunPanel(Consumer<String> commands) {
+        super(new BorderLayout(0,6));
+        setBorder(BorderFactory.createEmptyBorder(8,8,8,8));
+        setPreferredSize(new Dimension(620,360));
+        JPanel top = new JPanel();
+        top.setLayout(new BoxLayout(top,BoxLayout.Y_AXIS));
+        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEADING,4,0));
+        for (String name : List.of("Run","Step","Cancel","Reset","Inspector")) {
+            JButton button = new JButton(name);
+            String command = name.equals("Inspector") ? "inspect" : name.toLowerCase(Locale.ROOT);
+            button.setName(command);
+            button.addActionListener(event -> commands.accept(command));
+            bar.add(button);
+        }
+        top.add(bar);
+        JPanel summary = new JPanel(new BorderLayout());
+        header.setName("history");
+        header.setHorizontalAlignment(JToggleButton.LEADING);
+        summary.add(header, BorderLayout.CENTER);
+        summary.add(changed, BorderLayout.EAST);
+        top.add(summary);
+        add(top, BorderLayout.NORTH);
+
+        Font code = new Font(Font.MONOSPACED, Font.PLAIN, getFont().getSize());
+        table.setFont(code);
+        table.setRowHeight(code.getSize()+12);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.setSelectionBackground(accent(0xdce7f8,0x303e53));
+        table.setSelectionForeground(accent(0x325189,0xacbfdd));
+        table.getSelectionModel().addListSelectionListener(event -> detail());
+        changed.setName("changed");
+        changed.addActionListener(event -> detail());
+        raw.setFont(code);
+        raw.setEditable(false);
+        raw.setForeground(accent(0x47724a,0xa7d5ab));
+        raw.setName("detail");
+        JSplitPane history = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
+            new JScrollPane(table),new JScrollPane(raw));
+        history.setResizeWeight(0.55);
+        history.setBorder(BorderFactory.createEmptyBorder());
+        header.addActionListener(event -> history.setVisible(header.isSelected()));
+        add(history, BorderLayout.CENTER);
+
+        JPanel bottom = new JPanel(new BorderLayout(8,0));
+        status.setName("status");
+        next.setName("next");
+        next.setForeground(accent(0x825d45,0xe4bfa4));
+        next.setFont(code);
+        bottom.add(status, BorderLayout.CENTER);
+        bottom.add(next, BorderLayout.EAST);
+        add(bottom,BorderLayout.SOUTH);
+        clear();
+    }
+
+    private Color accent(int light,int dark) {
+        return new Color(getBackground().getGreen() < 128 ? dark : light);
+    }
+
+    private static String hex(long pc) {
+        return String.format(Locale.ROOT,"0x%016X",pc);
+    }
+
+    private static String display(Cell value) {
+        StringBuilder result = new StringBuilder(value.name()).append("   0x");
+        for (int i=(value.width()-1)/4; i>=0; --i) {
+            long mask = ((1L << Math.min(4,value.width()-4*i))-1) << (4*i);
+            result.append((value.known() & mask) == mask ?
+                Character.forDigit((int)((value.bits() & mask) >>> (i*4)),16) : '?');
+        }
+        return result.toString();
+    }
+
+    private void detail() {
+        int index = table.getSelectedRow();
+        if (index < 0) {
+            raw.setText("");
+            return;
+        }
+        Step step = rows.steps.get(index);
+        StringBuilder content = new StringBuilder(step.change().rule()).append("   ")
+            .append(step.change().route()).append('\n');
+        if (!changed.isSelected()) {
+            for (Cell value : step.input().reads()) {
+                content.append("Read    ").append(display(value)).append('\n');
+            }
+        }
+        for (Cell value : step.change().writes()) {
+            content.append("Write   ").append(display(value)).append('\n');
+        }
+        raw.setText(content.toString());
+        raw.setCaretPosition(0);
+    }
+
+    public void showRun(Snapshot snapshot) {
+        header.setText("Run #" + snapshot.run() + "    " + snapshot.confirmed() + " confirmed");
+        rows.steps = snapshot.steps();
+        rows.fireTableDataChanged();
+        if (!rows.steps.isEmpty()) {
+            int last = rows.steps.size()-1;
+            table.setRowSelectionInterval(last,last);
+            table.scrollRectToVisible(table.getCellRect(last,0,true));
+        }
+        status(snapshot.state());
+        next.setText("PC  " + hex(snapshot.pc()));
+    }
+
+    public void status(String message) { status.setText(message); }
+
+    public void clear() {
+        rows.steps = List.of();
+        rows.fireTableDataChanged();
+        raw.setText("");
+        next.setText("");
+        header.setText("Execution history");
+        status("Select a contiguous instruction range in the Listing.");
+    }
+
+    public String details() { return raw.getText(); }
+
+    private static final class Steps extends AbstractTableModel {
+        private static final long serialVersionUID = 1L;
+        private static final List<String> HEADINGS = List.of("Step","Address","Route","Rule");
+        private transient List<Step> steps = List.of();
+        @Override public int getColumnCount() { return HEADINGS.size(); }
+        @Override public int getRowCount() { return steps.size(); }
+        @Override public String getColumnName(int column) { return HEADINGS.get(column); }
+        @Override public Object getValueAt(int row,int column) {
+            Step step = steps.get(row);
+            return switch (column) {
+                case 0 -> step.sequence();
+                case 1 -> hex(step.input().pc());
+                case 2 -> step.change().route();
+                default -> step.change().rule();
+            };
+        }
+    }
+}

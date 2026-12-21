@@ -7,7 +7,17 @@ import json
 import os
 import unittest
 
-from . import architecture, licenses, lint, policy, product, semantics
+from . import (
+    architecture,
+    ghidra,
+    integration,
+    licenses,
+    lint,
+    policy,
+    process_checks,
+    product,
+    semantics,
+)
 from .bootstrap import CONFIG, RUST, STABLE, checked
 from .common import CARGO, JDK, REPORTS, ROOT, TOOLS, require, run, toml
 
@@ -98,7 +108,13 @@ def verify(name):
     if name == "architecture":
         toolchains()
         architecture.verify()
-        return {"architecture": suite("architecture"), "members": architecture.check_rust(ROOT)}
+        return {
+            "architecture": suite("architecture"),
+            "members": architecture.check_rust(ROOT),
+            "sources": architecture.check_java(
+                ghidra.EXTENSION / "src/main/java", classpath=ghidra.compile_path()
+            ),
+        }
     if name == "license-check":
         return {"ports": licenses.check_sources(), "licenses": suite("licenses")}
     if name == "semantic-checks":
@@ -109,6 +125,15 @@ def verify(name):
         }
     if name == "lint":
         return lint.check()
+    if name == "java-tests":
+        return ghidra.test()
+    if name == "integration":
+        run(["cargo", "build", "--workspace", "--locked", "--offline"], timeout=1800)
+        folder = ROOT / "target/debug"
+        return {
+            **process_checks.check(folder),
+            **{backend: integration.desktop(folder, backend) for backend in ("X11", "Wayland")},
+        }
     if name == "rust-tests":
         product.workspace()
         return product.cargo_tests()

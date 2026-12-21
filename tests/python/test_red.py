@@ -200,9 +200,17 @@ class CargoProofTests(GitFixture):
                 for name in (".cargo/config.toml", "docs/engine-port-matrix.csv")
             },
         )
-        self.skeleton = {
-            name: (ROOT / name).read_text() for name in ("Cargo.toml", "Cargo.lock", self.manifest)
-        }
+        # Keep the one-library introduction fixture independent of later packages.
+        from tests.python.projects import workspace
+
+        with tempfile.TemporaryDirectory() as d:
+            fixture = Path(d)
+            workspace(fixture, names=["rax-core"])
+            run(["cargo", "generate-lockfile", "--offline"], fixture)
+            self.skeleton = {
+                name: (fixture / name).read_text()
+                for name in ("Cargo.toml", "Cargo.lock", self.manifest)
+            }
         self.skeleton.update({self.source: BUG, self.case: self.probe})
         self.red = self.snapshot(self.base, self.skeleton)
         self.implemented = {self.source: FIXED, "ci/red.toml": self.definition}
