@@ -6,6 +6,14 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 public final class GuardTest {
+    @Test public void comparisonHonorsCancellationAndOneSharedDeadline() {
+        guard.start();
+        assertFalse(guard.stopped(true,4_999_999_999L));
+        assertTrue(guard.stopped(true,5_000_000_000L));
+        guard.cancel();
+        assertTrue(guard.stopped(true,1));
+    }
+
     private final RunGuard guard = new RunGuard(new Target(2,"A",4,"x86:LE:64:default","ram",10,20));
 
     @Test public void cancelOnlyTheActiveExecution() {

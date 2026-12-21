@@ -127,6 +127,12 @@ public final class WorkerClient implements NativePort {
         return snapshot(exchange(message,"snapshot"));
     }
 
+    public ghidrarax.application.analysis.Paths paths(ghidra.program.model.listing.Program program,
+            Target target, Snapshot snapshot, String symbol,long first,int count) throws IOException {
+        var request=PathCodec.request(program,target,snapshot,symbol,first,count);
+        return PathCodec.read(exchange(request,"paths"));
+    }
+
     public String memory() throws IOException {
         var message=packet("inspect_memory");
         message.addProperty("session",session);

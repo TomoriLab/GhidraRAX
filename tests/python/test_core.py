@@ -94,6 +94,17 @@ class CoreTests(unittest.TestCase):
             cfg["java"]["tests"]["ghidrarax.infrastructure.edit.EditorTest"],
         )
 
+    def test_paths_require_a_real_replay(self):
+        self.assertEqual(
+            policy.detect([Path("crates/rax-analysis/src/domain/symbolic.rs")]).name, "6"
+        )
+        self.assertLessEqual({"paths", "path_scope", "path_wire"}, set(product.SEMANTIC_SUITES))
+        cfg = toml(ROOT / "ci/stage.toml")
+        self.assertIn(
+            "replaysTheAlternativeUsingRealPcodeOnBothGuests",
+            cfg["java"]["tests"]["ghidrarax.infrastructure.guest.InstructionTest"],
+        )
+
     def test_cargo_source_inventory(self):
         cfg = toml(ROOT / "ci/stage.toml")
         paths = [Path(p) for p in cfg["required_files"] + cfg["required_tests"]]

@@ -79,6 +79,10 @@ public final class PcodeGuest implements InstrumentedGuest {
     }
 
     private Register register(String name) {
+        return resolve(program,arm,name);
+    }
+
+    public static Register resolve(Program program,boolean arm,String name) {
         String alias=arm ? FLAGS.getOrDefault(name,name.toLowerCase(Locale.ROOT)) : name;
         return program.getLanguage().getRegister(alias);
     }

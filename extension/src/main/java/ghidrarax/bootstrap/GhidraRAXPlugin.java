@@ -24,6 +24,8 @@ import ghidra.util.task.TaskMonitorAdapter;
 import ghidrarax.presentation.analysis.FunctionPanel;
 import ghidrarax.infrastructure.analysis.FunctionReader;
 import ghidrarax.infrastructure.analysis.TrialRunner;
+import ghidrarax.infrastructure.analysis.PathRunner;
+import ghidrarax.presentation.analysis.PathPanel;
 import ghidrarax.application.analysis.AnalysisJobs;
 import ghidra.program.util.ProgramLocation;
 import ghidra.util.task.TimeoutTaskMonitor;
@@ -66,6 +68,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         Thread.ofVirtual().name("GhidraRAX host").factory());
     private final JTabbedPane tabs = new JTabbedPane();
     private final FunctionPanel function = new FunctionPanel();
+    private final PathPanel paths=new PathPanel(this::dispatch);
     private final ChangePanel changes=new ChangePanel();
     private final CpuPanel cpu=new CpuPanel(this::dispatch);
     private final List<docking.action.DockingAction> actions=new ArrayList<>();
@@ -85,6 +88,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         tabs.addTab("Function",function);
         tabs.addTab("CPU",cpu);
         tabs.addTab("Changes",changes);
+        tabs.addTab("Paths",paths);
         provider = new ComponentProviderAdapter(tool,"GhidraRAX",getName()) {
             {
                 setDefaultWindowPosition(WindowPosition.BOTTOM);
@@ -164,6 +168,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         function.clear();
         panel.clear();
         active=binding;
+        paths.select(binding.target.language());
         panel.setInputs(binding.registers);
         cpu.edit(binding.form);
         cpu.list(List.copyOf(sessions.keySet()),binding.target.session(),checkpoints.ids(binding.target));
@@ -177,6 +182,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         tasks.execute(binding::close);
         panel.clear();
         cpu.clear();
+        paths.clear();
         cpu.list(List.copyOf(sessions.keySet()),0,List.of());
         status("Closed session #"+binding.target.session());
     }
@@ -193,6 +199,16 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
             panel.clear();
         } else if (command.equals("closeCpu")) {
             closeSession(selected);
+        } else if (command.equals("explore")) {
+            try {
+                long first=paths.first();
+                int count=paths.count();
+                String register=paths.register();
+                paths.showReport("Comparing…","");
+                tasks.execute(()->selected.explore(register,first,count));
+            } catch (NumberFormatException invalid) {
+                paths.showReport("Enter an unsigned decimal or hexadecimal value.","");
+            }
         } else if (command.equals("reviewStep")) {
             var location=panel.selected(selected.target);
             var address=selected.program.getAddressFactory().getAddressSpace(location.space())
@@ -248,6 +264,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         }
         sessions.clear();
         cpu.clear();
+        paths.clear();
         panel.clear();
     }
 
@@ -391,12 +408,29 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
             }
         }
 
+        void explore(String register,long first,int count) {
+            guard.start();
+            try {
+                Consumer<Object> unsupported=List.of()::add;
+                var runner=new PathRunner(()->connect(unsupported,unsupported));
+                long start=System.nanoTime();
+                String result=runner.compare(program,target,guest.image(),worker,last,register,first,count,
+                    () -> guard.stopped(current(),System.nanoTime()-start));
+                update(()->paths.showReport("Compared "+register+" · sample only",result));
+            } catch (IOException | RuntimeException error) {
+                update(()->paths.showReport(error.getMessage(),""));
+            } finally {
+                guard.finish();
+            }
+        }
+
         void display(String message,String extra) {
             Snapshot snapshot=last;
             var image=guest.image();
             var events=watches.hits();
             update(()->{
                 panel.showRun(snapshot);
+                paths.clear();
                 function.overlay(target.revision(),target.space(),snapshot.steps());
                 cpu.list(List.copyOf(sessions.keySet()),target.session(),checkpoints.ids(target));
                 cpu.show(message,image,events,extra);
@@ -415,7 +449,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
                     case "open" -> {
                         start();
                         configure(fork==null?form.build(target,seeds,scope.abi(),scope.calls()):fork,form);
-                        message=fork==null?scope.title():"Forked session";
+                        message=fork==null?"Ready":"Forked session";
                         if (scope.once()) {
                             advance("run");
                             var snapshot=last;

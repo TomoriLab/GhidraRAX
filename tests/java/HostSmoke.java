@@ -164,6 +164,36 @@ public final class HostSmoke {
         }
     }
 
+    private static void checkPaths(Tool tool,ProgramDB program,Address address) throws Exception {
+        action(tool,program,address,"Emulate Selection");
+        var panel=edt(()->tool.getComponentProvider("GhidraRAX").getComponent());
+        await(panel,"status","Ready");
+        if (edt(()->find(panel,"explore"))==null) {
+            throw new AssertionError("Missing path comparison");
+        }
+        edit(panel,"symbol","X0");
+        edit(panel,"first","bad");
+        click(panel,"explore");
+        await(panel,"pathState","Enter");
+        edit(panel,"first","0");
+        click(panel,"explore");
+        await(panel,"pathState","confirmed prefix");
+        edit(panel,"inputs","X0=0");
+        click(panel,"apply");
+        await(panel,"cpuStatus","Inputs applied");
+        click(panel,"step");
+        await(panel,"next","0000000000401048");
+        click(panel,"explore");
+        await(panel,"pathState","Compared");
+        var proof=edt(()->((javax.swing.JTextArea)find(panel,"pathResult")).getText());
+        if (!proof.contains("Verified") || !proof.contains("0x401044")) {
+            throw new AssertionError("Incorrect path replay "+proof);
+        }
+        await(panel,"next","0000000000401048");
+        click(panel,"closeCpu");
+        await(panel,"cpuStatus","Closed");
+    }
+
     private static void checkSessions(Tool tool,ProgramDB program,Address address) throws Exception {
         action(tool,program,address.add(48),"Emulate Function");
         var panel=edt(()->tool.getComponentProvider("GhidraRAX").getComponent());
@@ -251,6 +281,7 @@ public final class HostSmoke {
                 .applyTo(program,TaskMonitor.DUMMY)) {
                 throw new AssertionError("Synthetic function disassembly failed");
             }
+            program.getMemory().setBytes(address.add(64),java.util.HexFormat.of().parseHex("40000034"));
             var demo=program.getFunctionManager().createFunction("Demo",address,body,
                 ghidra.program.model.symbol.SourceType.USER_DEFINED);
             demo.setCallingConvention(program.getCompilerSpec().getDefaultCallingConvention().getName());
@@ -273,6 +304,7 @@ public final class HostSmoke {
             });
             checkEdits(tool,program,address);
             long revision=program.getModificationNumber();
+            checkPaths(tool,program,address.add(64));
             checkSessions(tool,program,address);
             Container panel=edt(() -> {
                 DockingActionIf action=tool.getAllActions().stream()

@@ -296,6 +296,22 @@ impl Service {
         Ok(step)
     }
 
+    pub fn paths(&self, query: PathQuery) -> Outcome<Exploration> {
+        self.live(query.session)?;
+        if query.run != self.status().run {
+            return Err(Rejection::Stale);
+        }
+        if self
+            .policy
+            .as_ref()
+            .is_some_and(|policy| !policy.calls.is_empty())
+        {
+            return Err(Rejection::Stopped(Stop::Unsupported));
+        }
+        let records = self.records(query.run);
+        crate::application::analysis::paths::evaluate(query, &self.target, records)
+    }
+
     pub fn pending_reads(&self) -> &[(u64, u8)] {
         self.pending
             .as_ref()

@@ -2,6 +2,7 @@
 mod application {
     pub mod analysis {
         pub mod memory;
+        pub mod paths;
     }
     pub mod execution {
         mod evaluation;
@@ -10,7 +11,9 @@ mod application {
     }
 }
 pub use application::analysis::memory::{Finding, collect};
+pub use application::analysis::paths::{Decoded, PathQuery};
 pub use application::execution::{model::*, service::*};
+pub use rax_analysis::{Bank, Exploration, Operation, Slot};
 pub use rax_analysis::{Observation, StepRef, TraceIndex};
 pub use rax_core::{
     Architecture, Cause, Command, ExecutionSession, MaskedValue, RunId, State, Stop, UnknownRange,

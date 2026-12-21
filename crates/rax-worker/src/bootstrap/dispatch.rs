@@ -89,6 +89,26 @@ impl Connection {
     fn handle(&mut self, packet: Packet, inspector: bool) -> Outcome<Packet> {
         use Packet::*;
         match packet {
+            Explore { query } => {
+                let report = self.session.paths(dto::paths(*query))?;
+                let claims = report
+                    .claims
+                    .into_iter()
+                    .map(|c| rax_protocol::Constraint {
+                        sequence: c.sequence,
+                        pc: Hex(c.pc),
+                        observed: Hex(c.observed),
+                        expression: c.expression,
+                        dependent: c.dependent,
+                        alternative: c.alternative.map(|(arg, to)| (Hex(arg), Hex(to))),
+                    })
+                    .collect();
+                return Result::Ok(Paths {
+                    claims,
+                    through: report.through,
+                    stopped: report.stopped.map(|why| format!("{why:?}")),
+                });
+            }
             InspectMemory { session, run } => {
                 if (session, run) != (self.target.session, self.session.status().run) {
                     return Err(Rejection::Stale);

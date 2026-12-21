@@ -749,6 +749,79 @@ public final class InstructionTest {
         });
     }
 
+    @Test public void pathFailuresAreExplicitAndDoNotClaimInfeasibility() throws Exception {
+        var runner=new ghidrarax.infrastructure.analysis.PathRunner(
+            ()->new WorkerClient(BINARY,metadata,unused->{},unused->{}));
+        check(X86,"31c07404",List.of(Cell.constant("RAX",64,9),Cell.constant("ram@0000000070000010",64,4)),
+            (program,target,guest,worker)->{
+                var image=guest.image();
+                var trace=new Session(target,worker,guest).execute("run",5,()->false);
+                var clean=runner.compare(program,target,image,worker,trace,"RAX",0,2,()->false);
+                assertTrue(clean.contains("independent"),clean);
+                var partial=runner.compare(program,target,image,worker,trace,"RAX",0,0,()->false);
+                assertTrue(partial.contains("Partial · Limit"),partial);
+                var intercepted=new CpuImage(image.pc(),image.cells(),image.regions(),
+                    List.of(new CpuImage.Call(0x5000,"test",null)),image.sources(),true,true,image.limit());
+                assertThrows(IllegalArgumentException.class,()->runner.compare(program,target,intercepted,
+                    worker,trace,"RAX",0,1,()->false));
+                var clipped=new Snapshot(1,90,1,"Paused",PC,trace.steps());
+                assertThrows(IllegalArgumentException.class,()->runner.compare(program,target,image,
+                    worker,clipped,"RAX",0,2,()->false));
+                var fake=new Step(1,new Input(0,List.of(0),trace.steps().getFirst().input().reads()),
+                    trace.steps().getFirst().change());
+                var missing=new Snapshot(1,1,1,"Paused",0,List.of(fake));
+                var error=assertThrows(IOException.class,()->runner.compare(program,target,image,
+                    worker,missing,"RAX",0,2,()->false));
+                assertTrue(error.getMessage().contains("lift"));
+            });
+        check(ARM,"40000034",List.of(Cell.constant("X0",64,0)),(program,target,guest,worker)->{
+            var image=guest.image();
+            var trace=new Session(target,worker,guest).execute("step",1,()->false);
+            var unavailable=new ghidrarax.infrastructure.analysis.PathRunner(()->{
+                throw new IOException("connection lost");
+            });
+            assertTrue(unavailable.compare(program,target,image,worker,trace,"X0",0,2,()->false)
+                .contains("Unresolved · connection lost"));
+            var polls=new java.util.concurrent.atomic.AtomicInteger();
+            assertTrue(runner.compare(program,target,image,worker,trace,"X0",0,2,
+                ()->polls.incrementAndGet()>1).contains("Replay differs"));
+        });
+    }
+
+    @Test public void replaysTheAlternativeUsingRealPcodeOnBothGuests() throws Exception {
+        var runner=new ghidrarax.infrastructure.analysis.PathRunner(
+            ()->new WorkerClient(BINARY,metadata,unused->{},unused->{}));
+        for (String arch:List.of(ARM,X86)) {
+            String register=arch.equals(ARM)?"X0":"RDI";
+            var seeds=List.of(Cell.constant(register,64,0));
+            var bytes=arch.equals(ARM)?"40000034":"85ff7404";
+            check(arch,bytes,seeds,(program,target,guest,worker)->{
+                var image=guest.image();
+                var session=new Session(target,worker,guest);
+                var trace=session.execute("run",8,()->false);
+                String result=runner.compare(program,target,image,worker,trace,register,0,2,()->false);
+                assertTrue(result.contains("Verified"),"real p-code replay "+result);
+                assertTrue(result.contains("= 0x1"),result);
+                assertTrue(result.contains("0x401004"),result);
+                assertEquals(trace,worker.status());
+                var bounded=runner.compare(program,target,image,worker,trace,register,0,1,()->false);
+                assertTrue(bounded.contains("Unresolved"),bounded);
+                assertFalse(bounded.contains("unreachable"));
+                assertTrue(runner.compare(program,target,image,worker,trace,register,0,2,()->true).contains("Cancelled"));
+                assertThrows(IOException.class,()->runner.compare(program,target,image,worker,trace,
+                    "OUTSIDE",0,2,()->false));
+                int tx=program.startTransaction("external edit");
+                try {
+                    program.getMemory().setByte(program.getAddressFactory().getDefaultAddressSpace().getAddress(PC),(byte)0xff);
+                } finally {
+                    program.endTransaction(tx,true);
+                }
+                assertThrows(IllegalArgumentException.class,()->runner.compare(program,target,image,worker,
+                    trace,register,0,2,()->false));
+            });
+        }
+    }
+
     @Test public void automaticTrialsCannotMoveTheManualExecution() throws Exception {
         check(ARM,"400000341f2003d5c0035fd6",List.of(),(program,target,guest,worker)->{
             var address=program.getAddressFactory().getDefaultAddressSpace().getAddress(PC);

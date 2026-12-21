@@ -1,4 +1,4 @@
-ci_gate_stage = "5"
+ci_gate_stage = "6"
 modules = ["rax-core", "rax-analysis", "rax-application", "rax-protocol", "rax-worker", "rax-ui", "extension"]
 languages = ["rust", "java"]
 required_jobs = ["preflight", "architecture", "license-check", "lint", "verification-tests", "semantic-checks", "rust-tests", "java-tests", "integration", "coverage", "package-smoke", "quality-gate"]
@@ -29,10 +29,12 @@ required_files = [
     "crates/rax-analysis/src/domain/flow.rs",
     "crates/rax-analysis/src/domain/memory.rs",
     "crates/rax-analysis/src/domain/quality.rs",
+    "crates/rax-analysis/src/domain/symbolic.rs",
     "crates/rax-analysis/src/domain/trace.rs",
     "crates/rax-analysis/src/lib.rs",
     "crates/rax-application/Cargo.toml",
     "crates/rax-application/src/application/analysis/memory.rs",
+    "crates/rax-application/src/application/analysis/paths.rs",
     "crates/rax-application/src/application/execution/evaluation.rs",
     "crates/rax-application/src/application/execution/model.rs",
     "crates/rax-application/src/application/execution/service.rs",
@@ -57,6 +59,7 @@ required_files = [
     "crates/rax-protocol/src/transport/configuration.rs",
     "crates/rax-protocol/src/transport/frame.rs",
     "crates/rax-protocol/src/transport/message.rs",
+    "crates/rax-protocol/src/transport/path.rs",
     "crates/rax-protocol/src/transport/value.rs",
     "crates/rax-ui/Cargo.toml",
     "crates/rax-ui/src/infrastructure/client.rs",
@@ -87,6 +90,7 @@ required_files = [
     "extension/settings.gradle",
     "extension/src/main/java/ghidrarax/application/analysis/AnalysisJobs.java",
     "extension/src/main/java/ghidrarax/application/analysis/FunctionReport.java",
+    "extension/src/main/java/ghidrarax/application/analysis/Paths.java",
     "extension/src/main/java/ghidrarax/application/cpu/Abi.java",
     "extension/src/main/java/ghidrarax/application/cpu/Checkpoints.java",
     "extension/src/main/java/ghidrarax/application/cpu/CpuImage.java",
@@ -107,6 +111,7 @@ required_files = [
     "extension/src/main/java/ghidrarax/domain/session/ProgramRevision.java",
     "extension/src/main/java/ghidrarax/domain/value/Knowledge.java",
     "extension/src/main/java/ghidrarax/infrastructure/analysis/FunctionReader.java",
+    "extension/src/main/java/ghidrarax/infrastructure/analysis/PathRunner.java",
     "extension/src/main/java/ghidrarax/infrastructure/analysis/TrialRunner.java",
     "extension/src/main/java/ghidrarax/infrastructure/edit/ProgramEditor.java",
     "extension/src/main/java/ghidrarax/infrastructure/edit/TransactionMonitor.java",
@@ -118,9 +123,11 @@ required_files = [
     "extension/src/main/java/ghidrarax/infrastructure/guest/Scope.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/Frames.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/Messages.java",
+    "extension/src/main/java/ghidrarax/infrastructure/ipc/PathCodec.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/WorkerClient.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/FlowGraph.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/FunctionPanel.java",
+    "extension/src/main/java/ghidrarax/presentation/analysis/PathPanel.java",
     "extension/src/main/java/ghidrarax/presentation/cpu/CpuPanel.java",
     "extension/src/main/java/ghidrarax/presentation/edit/ChangePanel.java",
     "extension/src/main/java/ghidrarax/presentation/execution/RunPanel.java",
@@ -171,10 +178,12 @@ required_files = [
 ]
 required_tests = [
     "crates/rax-analysis/tests/evidence.rs",
+    "crates/rax-analysis/tests/paths.rs",
     "crates/rax-analysis/tests/trace.rs",
     "crates/rax-application/tests/configuration.rs",
     "crates/rax-application/tests/execution.rs",
     "crates/rax-application/tests/native.rs",
+    "crates/rax-application/tests/path_scope.rs",
     "crates/rax-application/tests/provenance.rs",
     "crates/rax-application/tests/reconstruction.rs",
     "crates/rax-core/tests/arithmetic.rs",
@@ -190,11 +199,13 @@ required_tests = [
     "crates/rax-ui/tests/unit/display.rs",
     "crates/rax-worker/tests/boundaries.rs",
     "crates/rax-worker/tests/history.rs",
+    "crates/rax-worker/tests/path_wire.rs",
     "crates/rax-worker/tests/prepare.rs",
     "crates/rax-worker/tests/worker.rs",
     "extension/src/hostTest/java/ghidrarax/infrastructure/edit/EditorTest.java",
     "extension/src/hostTest/java/ghidrarax/infrastructure/guest/InstructionTest.java",
     "extension/src/test/java/ghidrarax/application/analysis/AnalysisJobsTest.java",
+    "extension/src/test/java/ghidrarax/application/analysis/PathsTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/AbiTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/SetupTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/WatchesTest.java",
@@ -208,6 +219,7 @@ required_tests = [
     "extension/src/test/java/ghidrarax/infrastructure/ipc/TransportTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/ipc/WorkerFailureTest.java",
     "extension/src/test/java/ghidrarax/presentation/analysis/FunctionPanelTest.java",
+    "extension/src/test/java/ghidrarax/presentation/analysis/PathPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/cpu/CpuPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/edit/ChangePanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/execution/RunPanelTest.java",
@@ -280,9 +292,11 @@ sources = [
     "crates/rax-analysis/src/domain/flow.rs",
     "crates/rax-analysis/src/domain/memory.rs",
     "crates/rax-analysis/src/domain/quality.rs",
+    "crates/rax-analysis/src/domain/symbolic.rs",
     "crates/rax-analysis/src/domain/trace.rs",
     "crates/rax-analysis/src/lib.rs",
     "crates/rax-application/src/application/analysis/memory.rs",
+    "crates/rax-application/src/application/analysis/paths.rs",
     "crates/rax-application/src/application/execution/evaluation.rs",
     "crates/rax-application/src/application/execution/model.rs",
     "crates/rax-application/src/application/execution/service.rs",
@@ -305,6 +319,7 @@ sources = [
     "crates/rax-protocol/src/transport/configuration.rs",
     "crates/rax-protocol/src/transport/frame.rs",
     "crates/rax-protocol/src/transport/message.rs",
+    "crates/rax-protocol/src/transport/path.rs",
     "crates/rax-protocol/src/transport/value.rs",
     "crates/rax-ui/src/infrastructure/client.rs",
     "crates/rax-ui/src/main.rs",
@@ -322,15 +337,18 @@ declarations = [
     "crates/rax-application/src/lib.rs",
     "crates/rax-protocol/src/lib.rs",
     "crates/rax-protocol/src/transport/configuration.rs",
+    "crates/rax-protocol/src/transport/path.rs",
     "crates/rax-worker/src/lib.rs",
 ]
 
 [rust.owners]
 evidence = "rax-analysis"
+paths = "rax-analysis"
 trace = "rax-analysis"
 configuration = "rax-application"
 execution = "rax-application"
 native = "rax-application"
+path_scope = "rax-application"
 provenance = "rax-application"
 reconstruction = "rax-application"
 arithmetic = "rax-core"
@@ -346,6 +364,7 @@ inspector = "rax-ui"
 display = "rax-ui"
 boundaries = "rax-worker"
 history = "rax-worker"
+path_wire = "rax-worker"
 prepare = "rax-worker"
 worker = "rax-worker"
 
@@ -358,6 +377,13 @@ evidence = [
     "do_not_collapse_overlapping_fields",
     "invalid_sequence_and_unknown_sources_do_not_produce_a_branch",
     "report_string_and_field_precision_per_architecture",
+]
+paths = [
+    "the_first_divergence_preserves_all_earlier_conditions",
+    "pcode_taint_survives_a_stack_round_trip_to_an_indirect_jump",
+    "same_operand_xor_and_limits_never_prove_unreachability",
+    "exact_unsigned_signed_and_logical_widths",
+    "absent_or_aliased_storage_and_invalid_models_remain_unresolved",
 ]
 trace = [
     "repeated_pc_keeps_each_committed_step",
@@ -381,6 +407,11 @@ execution = [
 native = [
     "an_observed_step_cannot_be_confirmed_as_a_fixture",
     "failed_instruction_discards_only_the_unconfirmed_suffix",
+]
+path_scope = [
+    "search_rejects_another_session_revision_or_code",
+    "symbolic_execution_is_incompatible_with_call_interception",
+    "x86_indirect_targets_are_not_word_aligned_by_the_search",
 ]
 provenance = [
     "branch_points_to_the_producer_only_after_storage",
@@ -461,6 +492,9 @@ history = [
     "a_pinned_history_is_read_only_after_reset",
     "audit_records_measured_port_and_host_calls_only_after_commit",
 ]
+path_wire = [
+    "path_protocol_preserves_first_difference_and_unknown_results",
+]
 prepare = [
     "a_host_can_prepare_a_new_run_but_the_inspector_cannot",
     "confirmed_synthetic_output_retains_the_assumptions_and_writer",
@@ -475,6 +509,7 @@ worker = [
 sources = [
     "extension/src/main/java/ghidrarax/application/analysis/AnalysisJobs.java",
     "extension/src/main/java/ghidrarax/application/analysis/FunctionReport.java",
+    "extension/src/main/java/ghidrarax/application/analysis/Paths.java",
     "extension/src/main/java/ghidrarax/application/cpu/Abi.java",
     "extension/src/main/java/ghidrarax/application/cpu/Checkpoints.java",
     "extension/src/main/java/ghidrarax/application/cpu/CpuImage.java",
@@ -495,6 +530,7 @@ sources = [
     "extension/src/main/java/ghidrarax/domain/session/ProgramRevision.java",
     "extension/src/main/java/ghidrarax/domain/value/Knowledge.java",
     "extension/src/main/java/ghidrarax/infrastructure/analysis/FunctionReader.java",
+    "extension/src/main/java/ghidrarax/infrastructure/analysis/PathRunner.java",
     "extension/src/main/java/ghidrarax/infrastructure/analysis/TrialRunner.java",
     "extension/src/main/java/ghidrarax/infrastructure/edit/ProgramEditor.java",
     "extension/src/main/java/ghidrarax/infrastructure/edit/TransactionMonitor.java",
@@ -506,9 +542,11 @@ sources = [
     "extension/src/main/java/ghidrarax/infrastructure/guest/Scope.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/Frames.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/Messages.java",
+    "extension/src/main/java/ghidrarax/infrastructure/ipc/PathCodec.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/WorkerClient.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/FlowGraph.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/FunctionPanel.java",
+    "extension/src/main/java/ghidrarax/presentation/analysis/PathPanel.java",
     "extension/src/main/java/ghidrarax/presentation/cpu/CpuPanel.java",
     "extension/src/main/java/ghidrarax/presentation/edit/ChangePanel.java",
     "extension/src/main/java/ghidrarax/presentation/execution/RunPanel.java",
@@ -517,6 +555,7 @@ test_sources = [
     "extension/src/hostTest/java/ghidrarax/infrastructure/edit/EditorTest.java",
     "extension/src/hostTest/java/ghidrarax/infrastructure/guest/InstructionTest.java",
     "extension/src/test/java/ghidrarax/application/analysis/AnalysisJobsTest.java",
+    "extension/src/test/java/ghidrarax/application/analysis/PathsTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/AbiTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/SetupTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/WatchesTest.java",
@@ -530,6 +569,7 @@ test_sources = [
     "extension/src/test/java/ghidrarax/infrastructure/ipc/TransportTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/ipc/WorkerFailureTest.java",
     "extension/src/test/java/ghidrarax/presentation/analysis/FunctionPanelTest.java",
+    "extension/src/test/java/ghidrarax/presentation/analysis/PathPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/cpu/CpuPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/edit/ChangePanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/execution/RunPanelTest.java",
@@ -566,6 +606,8 @@ test_sources = [
     "compilerStorageMustAgreeWithTheSelectedConvention",
     "restoresStackStateAndMaskOnANewRun",
     "anApprovedBundleCommitsOnceAndPreservesForeignTransactions",
+    "pathFailuresAreExplicitAndDoNotClaimInfeasibility",
+    "replaysTheAlternativeUsingRealPcodeOnBothGuests",
     "automaticTrialsCannotMoveTheManualExecution",
     "builtinLimitPausesBeforeTheCall",
     "guestRuntimeObservesOnlyBytesReadThroughTheTerminator",
@@ -577,6 +619,9 @@ test_sources = [
 "ghidrarax.application.analysis.AnalysisJobsTest" = [
     "staleOrPartialJobsNeverSatisfyTheNextRequest",
     "aSingleBudgetIsSharedWithAllInputs",
+]
+"ghidrarax.application.analysis.PathsTest" = [
+    "verifiedRequiresTheWholePrefixAndExactDecision",
 ]
 "ghidrarax.application.cpu.AbiTest" = [
     "integerArgumentsAndReturnAreAligned",
@@ -601,6 +646,7 @@ test_sources = [
     "elapsedBudgetDoesNotCommitTheNextRead",
 ]
 "ghidrarax.application.execution.GuardTest" = [
+    "comparisonHonorsCancellationAndOneSharedDeadline",
     "cancelOnlyTheActiveExecution",
     "navigationMustMatchEveryCoordinate",
 ]
@@ -637,6 +683,9 @@ test_sources = [
 "ghidrarax.presentation.analysis.FunctionPanelTest" = [
     "identifiesRepeatedEdgesInBothThemes",
 ]
+"ghidrarax.presentation.analysis.PathPanelTest" = [
+    "cancelsWithoutChangingTheSampleAndSupportsHex",
+]
 "ghidrarax.presentation.cpu.CpuPanelTest" = [
     "systemModeHasIndependentColorsAndPermissions",
 ]
@@ -663,6 +712,7 @@ core = [
     "CoreTests.test_analysis_is_measured_separately_per_guest",
     "CoreTests.test_sessions_require_the_guest_and_restoration_checks",
     "CoreTests.test_reviewer_activation_requires_the_real_transaction_tests",
+    "CoreTests.test_paths_require_a_real_replay",
 ]
 architecture = [
     "BoundaryTests.test_real_rust_declarations_and_renames",

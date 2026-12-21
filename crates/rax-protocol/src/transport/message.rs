@@ -128,6 +128,14 @@ pub struct View {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Packet {
+    Explore {
+        query: Box<crate::PathQuery>,
+    },
+    Paths {
+        through: u64,
+        stopped: Option<String>,
+        claims: Vec<crate::Constraint>,
+    },
     InspectMemory {
         session: u64,
         run: u64,

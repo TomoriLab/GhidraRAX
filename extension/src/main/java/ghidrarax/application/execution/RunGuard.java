@@ -18,6 +18,10 @@ public final class RunGuard {
         return !live || phase.get() == Phase.CANCELLED;
     }
 
+    public boolean stopped(boolean live,long elapsed) {
+        return stopped(live) || elapsed>=5_000_000_000L;
+    }
+
     public boolean current(boolean owner,long revision) {
         return owner && target.revision()==revision;
     }

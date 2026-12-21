@@ -151,6 +151,51 @@ pub fn config(value: wire::Configuration) -> app::Configuration {
     }
 }
 
+fn slot(value: wire::Slot) -> app::Slot {
+    app::Slot {
+        bank: match value.bank {
+            wire::Bank::Constant => app::Bank::Constant,
+            wire::Bank::Register => app::Bank::Register,
+            wire::Bank::Ram => app::Bank::Ram,
+            wire::Bank::Unique => app::Bank::Unique,
+        },
+        offset: value.offset.0,
+        size: value.size,
+    }
+}
+
+pub fn paths(value: wire::PathQuery) -> app::PathQuery {
+    app::PathQuery {
+        session: value.session,
+        run: value.run,
+        register: value.register,
+        first: value.first.0,
+        count: value.count,
+        addresses: value
+            .addresses
+            .into_iter()
+            .map(|(name, address)| (name, address.0))
+            .collect(),
+        frames: value
+            .frames
+            .into_iter()
+            .map(|frame| app::Decoded {
+                pc: frame.pc.0,
+                code: frame.code,
+                operations: frame
+                    .operations
+                    .into_iter()
+                    .map(|operation| app::Operation {
+                        opcode: operation.opcode,
+                        output: operation.output.map(slot),
+                        inputs: operation.inputs.into_iter().map(slot).collect(),
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
 pub fn input(value: wire::Input) -> app::Outcome<app::Input> {
     Ok(app::Input {
         pc: value.pc.0,
