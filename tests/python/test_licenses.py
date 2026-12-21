@@ -73,3 +73,22 @@ class LicenseTests(unittest.TestCase):
         ]:
             with self.subTest(field=key), self.assertRaises(CheckError):
                 validate({**record, key: value})
+
+    def test_reviewed_qemu_fragments_and_port_are_bound(self):
+        from scripts.python.common import TOOLS
+
+        record = toml(ROOT / "ci/third-party.toml")["ports"]["qemu"]
+        original = (TOOLS / "upstream" / record["sha256"]).read_text()
+        port = (ROOT / record["destination"]).read_text()
+        licenses.check_qemu_port(record, original, port)
+        for bad_ranges in (["45-46"], [*record["ranges"], "285-291"], ["1-4"], ["0-1"]):
+            with self.subTest(ranges=bad_ranges), self.assertRaisesRegex(CheckError, "range"):
+                licenses.check_qemu_port({**record, "ranges": bad_ranges}, original, port)
+        for change, category in [
+            (port.replace("Copyright", "Contributor"), "notice"),
+            (port.replace(record["modified"], "2000-01-01"), "metadata"),
+            (port.replace("fn fold_xx_to_i", "fn unknown"), "mapped"),
+            (port.replace("a.z_mask & b.z_mask", "a.z_mask | b.z_mask"), "provenance"),
+        ]:
+            with self.subTest(reason=category), self.assertRaisesRegex(CheckError, category):
+                licenses.check_qemu_port(record, original, change)

@@ -8,11 +8,18 @@ Hex-Rays RAX (Speculative Emulation) for Ghidra
   </a>
 </p>
 
-## Stage 0 verification
+## Stage 1a
 
-This repository currently contains the verification harness, synthetic CPU
-cases and offline previews. The Ghidra extension is still in development.
-Stage 0 blocks publication and reports product coverage as unmeasured.
+[`rax-core`](crates/rax-core/src/lib.rs) is a Rust library for reasoning about
+partially known values and execution state. It ports QEMU's AND, OR and XOR
+mask rules. Two reads of the same register version can cancel in an XOR.
+Equal masks on different registers do not establish that identity.
+
+The [instruction contracts](docs/engine-port-matrix.csv) cover eight x86-64
+and two AArch64 encodings. Guest execution and an installable Ghidra extension
+are planned for later stages. Publication remains blocked.
+
+## Verification
 
 On Linux x86-64, install uv, rustup, Node.js, npm, a C toolchain, LLVM and
 libxml2 utilities, then run these commands from the repository root.
@@ -22,6 +29,10 @@ libxml2 utilities, then run these commands from the repository root.
 ./scripts/sh/verify.sh
 ```
 
-See the [verification guide](docs/stage-0.ko.md) for pinned versions,
-individual checks and reports. The [implementation plan](docs/implementation-plan.ko.md)
-defines the first ten [engine encodings](docs/engine-port-matrix.csv).
+For a focused run, use `./scripts/sh/verify.sh rust-tests` or
+`./scripts/sh/verify.sh coverage`. Open `.ci-results/coverage/html/index.html`
+for the per-file report.
+
+See the [verification guide](docs/stage-1a.ko.md) for test inputs, failure
+replay and required checks. The [implementation plan](docs/implementation-plan.ko.md)
+and [changelog](CHANGELOG.md) track the remaining work and implemented changes.

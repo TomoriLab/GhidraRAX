@@ -39,7 +39,7 @@ def check_tag(tag, product, previous):
         require(order > release_order(prior), f"{tag} must follow {prior}")
 
 
-def workspace(root):
+def declaration(root):
     spec = toml(root / "Cargo.toml")["workspace"]
     v = spec["package"]["version"]
     require(re.fullmatch(SEMVER + r"(?:-dev|-rc\.[1-9][0-9]*)?", v), "unsupported product_version")
@@ -49,8 +49,16 @@ def workspace(root):
     )
     for key in ("protocol_version", "schema_version"):
         require(type(meta.get(key)) is int and meta[key] > 0, key + " must be positive")
+    return {"product_version": v, **meta}
+
+
+def workspace(root, *, metadata=None):
+    declared = declaration(root)
+    v = declared["product_version"]
     # --no-deps skips lockfile resolution. Only members inherit the product version.
-    data = json.loads(run(["cargo", "rax-metadata", "--offline"], root))
+    data = metadata
+    if data is None:
+        data = json.loads(run(["cargo", "rax-metadata", "--offline"], root))
     members = set(data["workspace_members"])
     require(members, "no workspace packages")
     for crate in data["packages"]:
@@ -65,11 +73,7 @@ def workspace(root):
             re.search(r"^## \[?" + re.escape(v) + r"\]?(?: |$)", notes, re.MULTILINE),
             "version absent in CHANGELOG",
         )
-    return {
-        "product_version": v,
-        "protocol_version": meta["protocol_version"],
-        "schema_version": meta["schema_version"],
-    }
+    return declared
 
 
 def filename(info):

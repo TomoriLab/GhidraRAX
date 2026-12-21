@@ -1,0 +1,166 @@
+"""Admission controls for the first compiled product crate."""
+
+import unittest
+from copy import deepcopy
+from pathlib import Path
+
+from scripts.python import licenses, policy, product
+from scripts.python.common import ROOT, CheckError, toml
+
+
+class CoreTests(unittest.TestCase):
+    def test_stage_requires_the_library_only(self):
+        cfg = toml(ROOT / "ci/stage.toml")
+        self.assertEqual(cfg["ci_gate_stage"], "1a")
+        self.assertEqual(cfg["modules"], ["rax-core"])
+        self.assertEqual(cfg["languages"], ["rust"])
+        self.assertEqual(policy.read_manifest(cfg).name, "1a")
+        jobs = set(cfg["required_jobs"])
+        self.assertEqual(jobs, policy.BASE_JOBS | {"coverage", "rust-tests"})
+        self.assertTrue(
+            jobs.isdisjoint({"java-tests", "integration", "package-smoke", "desktop-acceptance"})
+        )
+        for key in ("modules", "languages", "required_jobs"):
+            damaged = deepcopy(cfg)
+            damaged[key].pop()
+            with self.subTest(key=key), self.assertRaises(CheckError):
+                policy.read_manifest(damaged)
+
+    def test_cargo_source_inventory(self):
+        cfg = toml(ROOT / "ci/stage.toml")
+        paths = [Path(p) for p in cfg["required_files"] + cfg["required_tests"]]
+        product.inventory(cfg, paths)
+        for extra in [
+            "crates/other/src/lib.rs",
+            "crates/rax-core/src/main.rs",
+            "crates/rax-core/src/bin/other.rs",
+            "crates/rax-core/build.rs",
+            "unregistered/Cargo.toml",
+            "crates/rax-core/tests/noop.rs",
+        ]:
+            with self.subTest(extra=extra), self.assertRaisesRegex(CheckError, "inventory"):
+                product.inventory(cfg, [*paths, Path(extra)])
+        with self.assertRaisesRegex(CheckError, "inventory"):
+            product.inventory(cfg, [p for p in paths if p.name != "qemu.rs"])
+
+    def test_unmeasured_or_missing_module_cannot_pass(self):
+        metrics = {k: {"count": 2, "covered": 2} for k in product.METRICS}
+        evidence = {
+            "module": "rax-core",
+            "toolchain": product.NIGHTLY,
+            "metrics": metrics,
+            "report_sha256": "b" * 64,
+            "revision": "c" * 40,
+        }
+        product.check_measurement(evidence, "c" * 40)
+        for key in ("module", "toolchain", "metrics", "revision", "report_sha256"):
+            bad = deepcopy(evidence)
+            del bad[key]
+            with self.subTest(missing=key), self.assertRaises(CheckError):
+                product.check_measurement(bad, "c" * 40)
+        for key in metrics:
+            for row in (
+                {},
+                {"count": 0, "covered": 0},
+                {"count": 2, "covered": 1},
+                {"count": True, "covered": True},
+            ):
+                bad = deepcopy(evidence)
+                bad["metrics"][key] = row
+                with self.subTest(metric=key, counts=row), self.assertRaises(CheckError):
+                    product.check_measurement(bad, "c" * 40)
+
+    def test_incomplete_cargo_output_is_rejected(self):
+        expected = {"case_a", "case_b"}
+        complete = "test case_a ... ok\ntest case_b ... ok\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;\n"
+        self.assertEqual(product.test_counts(complete, expected), 2)
+        for bad in (
+            "",
+            complete.replace("case_b", "case_a"),
+            complete.replace("2 passed", "1 passed"),
+            complete.replace("case_a ... ok", "case_a ... ignored"),
+            complete.replace("0 ignored", "1 ignored"),
+            complete.replace("0 filtered", "1 filtered"),
+        ):
+            with self.subTest(output=bad), self.assertRaises(CheckError):
+                product.test_counts(bad, expected)
+
+    def test_definition_and_upstream_are_bound(self):
+        cfg = toml(ROOT / "ci/third-party.toml")
+        source = cfg["ports"]["qemu"]
+        self.assertEqual(source["status"], "ported")
+        self.assertEqual(cfg["ports"]["unicorn"]["status"], "pending")
+        for field in ("destination", "ranges", "modified", "inputs", "tests", "distribution"):
+            bad = deepcopy(cfg)
+            del bad["ports"]["qemu"][field]
+            with self.subTest(missing=field), self.assertRaises(CheckError):
+                licenses.check_manifest(bad)
+        with self.assertRaisesRegex(CheckError, "notice"):
+            licenses.check_qemu_port(source, "no notice", "wrong origin")
+
+    def test_pr_proof_selection(self):
+        for name in [
+            "Cargo.toml",
+            "Cargo.lock",
+            "crates/rax-core/src/domain/value/masked.rs",
+            "crates/rax-core/tests/values.rs",
+            "ci/red.toml",
+        ]:
+            self.assertTrue(product.requires_red([name]))
+        self.assertFalse(product.requires_red(["docs/stage-1a.ko.md", "README.md"]))
+
+    def test_preflight_checks_versions_and_inputs_without_installing_rust(self):
+        import shutil
+        from tempfile import TemporaryDirectory
+
+        cfg = toml(ROOT / "ci/stage.toml")
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in [*cfg["required_files"], *cfg["required_tests"], "ci/stage.toml"]:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / name, root / name)
+            for name, before, after, reason in [
+                ("Cargo.lock", "0.1.0-dev", "0.2.0-dev", "lock"),
+                ("Cargo.toml", "protocol_version = 1", "protocol_version = 2", "protocol"),
+                ("crates/rax-core/Cargo.toml", "publish = false", "publish = true", "publication"),
+                (
+                    "crates/rax-core/Cargo.toml",
+                    "version.workspace = true",
+                    'version = "0.1.0-dev"',
+                    "inherit",
+                ),
+            ]:
+                path = root / name
+                data = path.read_text()
+                self.assertIn(before, data)
+                path.write_text(data.replace(before, after))
+                with self.subTest(item=before), self.assertRaisesRegex(CheckError, reason):
+                    policy.preflight("local", root=root)
+                path.write_text(data)
+            valid = policy.preflight("local", root=root)
+            self.assertIn("product", valid)
+            self.assertRegex(valid["product"]["source_sha256"], "^[a-f0-9]{64}$")
+            for name in [
+                "crates/rax-core/src/domain/execution/session.rs",
+                "crates/rax-core/tests/values.rs",
+            ]:
+                path = root / name
+                path.write_text(path.read_text() + "\n")
+                modified = policy.preflight("local", root=root)
+                self.assertNotEqual(valid["product"], modified["product"])
+                shutil.copyfile(ROOT / name, path)
+
+    def test_instrumented_tests_must_match_the_stable_inventory(self):
+        spec = {"example": ["case_a", "case_b"]}
+        run = "     Running tests/example.rs (temporary/example)\n\nrunning 2 tests\ntest case_a ... ok\ntest case_b ... ok\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;\n"
+        self.assertEqual(product.suite_counts(run, spec), {"rax-core.example": 2})
+        for bad in (
+            "",
+            run + run,
+            run.replace("example.rs", "extra.rs"),
+            run.replace("case_a", "unlisted"),
+            run.replace("case_a ... ok", "case_a ... ignored"),
+            run.replace("0 ignored", "1 ignored"),
+        ):
+            with self.subTest(output=bad), self.assertRaisesRegex(CheckError, "inventory"):
+                product.suite_counts(bad, spec)

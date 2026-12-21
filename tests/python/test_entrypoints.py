@@ -71,13 +71,19 @@ class EntryPoints(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("unmeasured", result.stdout)
+        self.assertIn("pending", result.stdout)
         self.assertIn("blocked", result.stdout)
         self.assertTrue(
             (self.report / "preflight.json").exists(), "nested preflight needs its own report"
         )
         receipt = json.loads((self.report / "preflight.json").read_text())
         self.assertEqual(receipt["event"], "workflow_dispatch")
+        self.assertEqual(receipt["stage"], "1a")
+        self.assertFalse(receipt["product_zip"])
+        self.assertFalse(receipt["red_required"])
+        self.assertIn("coverage", receipt["jobs"])
+        self.assertIn("rust-tests", receipt["jobs"])
+        self.assertNotIn("red-proof", receipt["jobs"])
 
     def test_tag_fails_before_packaging(self):
         result = subprocess.run(

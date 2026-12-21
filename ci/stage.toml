@@ -1,8 +1,22 @@
-ci_gate_stage = "0"
-modules = []
-languages = []
-required_jobs = ["preflight", "architecture", "license-check", "lint", "verification-tests", "semantic-checks", "quality-gate"]
+ci_gate_stage = "1a"
+modules = ["rax-core"]
+languages = ["rust"]
+required_jobs = ["preflight", "architecture", "license-check", "lint", "verification-tests", "semantic-checks", "rust-tests", "coverage", "quality-gate"]
 required_files = [
+    "CHANGELOG.md",
+    "docs/stage-1a.ko.md",
+    "Cargo.toml",
+    "Cargo.lock",
+    "crates/rax-core/Cargo.toml",
+    "ci/red.toml",
+    "scripts/python/product.py",
+    "scripts/python/cargo_red.py",
+    "crates/rax-core/src/domain/instruction/contracts.rs",
+    "crates/rax-core/src/lib.rs",
+    "crates/rax-core/src/domain/value/operand.rs",
+    "crates/rax-core/src/domain/instruction/qemu.rs",
+    "crates/rax-core/src/domain/execution/session.rs",
+    "crates/rax-core/src/domain/value/masked.rs",
     ".github/workflows/ci.yml", ".github/workflows/verify.yml", ".github/workflows/release.yml",
     "scripts/sh/verify.sh", "scripts/sh/bootstrap.sh", "scripts/sh/lint.sh", "scripts/sh/check-version.sh", "scripts/sh/check-architecture.sh",
     "scripts/sh/check-licenses.sh", "scripts/sh/check-semantics.sh", "ci/architecture.toml", "ci/toolchains.toml",
@@ -14,6 +28,11 @@ required_files = [
     "ci/readme.markdownlint-cli2.jsonc", "ci/plan.markdownlint-cli2.jsonc", "scripts/python/__main__.py",
 ]
 required_tests = [
+    "tests/python/test_core.py",
+    "crates/rax-core/tests/bitwise.rs",
+    "crates/rax-core/tests/ports.rs",
+    "crates/rax-core/tests/session.rs",
+    "crates/rax-core/tests/values.rs",
     "tests/python/test_entrypoints.py", "tests/python/test_policy.py", "tests/python/test_architecture.py",
     "tests/python/test_version.py", "tests/python/test_red.py", "tests/python/test_coverage.py", "tests/python/test_licenses.py",
     "tests/python/test_semantics.py", "tests/python/test_lint.py", "tests/python/test_desktop.py", "tests/js/ui.mjs",
@@ -21,12 +40,13 @@ required_tests = [
 ]
 
 [inputs]
+"ci/red.toml" = "b46c6d9d07722e664a52fcaed1a7f26becf5d9722da64267bfb5d2bf1d012ab5"
 "tests/fixtures/history.json" = "807badb536b6d74fd41632383274594b997dd7cd09850bad25c028e81517a815"
 "docs/engine-port-matrix.csv" = "62a776ca0b7d06d602641319ee4b9beeecf65d8f0635f474e0f3652599e4acb1"
 "docs/cpu-smoke-cases.csv" = "44d237cf06a83882dbbb644351e26f6b34ebefa8c0402f39bd5406b4fd6c1bbb"
 "tests/fixtures/step-values.csv" = "823ab87bed0dac1cd434500ceb6577fa71061fba43550990883abfefc5907ae3"
 "tests/fixtures/smoke.toml" = "4eb975c62e645c229ae4def0d0d08fda633569949552def6cd8291fdb012a758"
-"ci/third-party.toml" = "a56e9d974950ef015c24c5bf9c3791f9fda65934ebcffb0b716ea14ba4c21d4a"
+"ci/third-party.toml" = "9760734ac11c5047c63c1ea6e00f588da05c52697b204e75a56e32318c6e02e5"
 "ci/toolchains.toml" = "c74cc8ea0cd090157cd2d004490a2a17220f530be595402c58a14ebab99eb596"
 
 # Each rule is review data. Runtime support must be extracted independently.
@@ -43,13 +63,60 @@ a64_eor_w0_w0_w1 = { language_id = "AARCH64:LE:64:v8A", code_bytes = "0x0000014a
 a64_eor_w0_w0_w0 = { language_id = "AARCH64:LE:64:v8A", code_bytes = "0x0000004a", operand_bits = "32", source_rule = "fold_xor/fold_xx_to_i", destination_effect = "zero_x0_same_source", route = "rust_port", rule_version = 1 }
 
 # Every required control runs under its owning job. Skips are failures.
+[rust]
+sources = [
+    "crates/rax-core/src/domain/instruction/contracts.rs",
+    "crates/rax-core/src/lib.rs",
+    "crates/rax-core/src/domain/value/operand.rs",
+    "crates/rax-core/src/domain/instruction/qemu.rs",
+    "crates/rax-core/src/domain/execution/session.rs",
+    "crates/rax-core/src/domain/value/masked.rs",
+]
+
+[rust.tests]
+bitwise = [
+    "identical_read_resolves_xor",
+    "identity_needs_snapshot_storage_range_and_version",
+    "dependency_reasons_follow_only_unresolved_bits",
+    "exhaustive_six_bit_completions",
+    "wide_integer_boundaries_and_known_values",
+    "independent_w_registers_do_not_authorize_a_write",
+]
+ports = [
+    "compares_declared_contracts_with_reviewed_matrix",
+    "rejects_unregistered_encodings_and_other_architectures",
+]
+session = [
+    "step_and_resume_share_one_run",
+    "reset_rerun_and_cancel_preserve_run_identity",
+    "rejects_partial_or_out_of_order_completion",
+    "terminal_outcomes_and_invalidation_cannot_resume",
+]
+values = [
+    "canonicalizes_unknown_ranges",
+    "rejects_incomplete_or_overlapping_descriptions",
+    "writes_preserve_or_zero_extend_the_upper_bits",
+    "only_fully_defined_values_can_be_consumed",
+]
+
 [suites]
+core = [
+    "CoreTests.test_stage_requires_the_library_only",
+    "CoreTests.test_cargo_source_inventory",
+    "CoreTests.test_unmeasured_or_missing_module_cannot_pass",
+    "CoreTests.test_incomplete_cargo_output_is_rejected",
+    "CoreTests.test_definition_and_upstream_are_bound",
+    "CoreTests.test_pr_proof_selection",
+    "CoreTests.test_preflight_checks_versions_and_inputs_without_installing_rust",
+    "CoreTests.test_instrumented_tests_must_match_the_stable_inventory",
+]
 architecture = [
     "BoundaryTests.test_real_rust_declarations_and_renames",
     "BoundaryTests.test_isolated_java_and_internal_edges",
     "BoundaryTests.test_deep_dependencies_and_cycle",
     "BoundaryTests.test_java_packages_cannot_escape_the_class_inventory",
     "BoundaryTests.test_java_package_does_not_depend_on_source_location",
+    "BoundaryTests.test_core_separates_values_instructions_and_sessions",
 ]
 coverage = [
     "CoverageTests.test_real_rust_branch",
@@ -72,6 +139,7 @@ entrypoints = [
 licenses = [
     "LicenseTests.test_pending_is_not_shippable",
     "LicenseTests.test_simulated_static_distribution",
+    "LicenseTests.test_reviewed_qemu_fragments_and_port_are_bound",
 ]
 lint = [
     "LintTests.test_required_inventory",
@@ -99,6 +167,9 @@ red = [
     "RedTests.test_skeleton_must_be_compiled_by_selected_test",
     "RedTests.test_only_the_designated_assertion_is_red",
     "RedTests.test_compiled_but_unused_skeleton_cannot_certify_existing_code",
+    "CargoProofTests.test_cargo_new_and_existing_failure_proofs",
+    "CargoProofTests.test_cargo_rejects_changed_inputs_and_history",
+    "CargoProofTests.test_cargo_demands_one_real_assertion_and_green",
 ]
 semantics = [
     "TraceTests.test_per_step_counts_and_writes",

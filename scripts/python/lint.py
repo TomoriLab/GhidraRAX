@@ -1,4 +1,4 @@
-"""Strict lint driver shared by the checkout and all stage-zero workflows."""
+"""Strict lint driver shared by the checkout and all verification workflows."""
 
 import re
 import sys
@@ -54,6 +54,9 @@ def targets():
         "markdown-plan": [plan],
     }
     other = [p for p in markdown if p not in {readme, plan}]
+    rust = [p for p in inventory if p.suffix == ".rs" and p.parts[0] == "crates"]
+    for check in ("rustfmt", "clippy", "clippy-all"):
+        groups[check] = rust
     if other:
         groups["markdown-other"] = other
     require(
@@ -94,6 +97,9 @@ def check():
             )
     tools = {
         "java": [JDK / "java", "-jar", checked("checkstyle"), "-c", ROOT / "ci/checkstyle.xml"],
+        "rustfmt": ["cargo", "rax-fmt"],
+        "clippy": ["cargo", "rax-clippy"],
+        "clippy-all": ["cargo", "rax-clippy-all"],
         "workflow": [actionlint, "-no-color", "-shellcheck", shellcheck],
         "shell": [shellcheck],
         "links": ["node", "scripts/js/links.mjs"],
@@ -134,7 +140,11 @@ def check():
                             *paths,
                         ]
                     )
-            info = run([*tools[name], *paths])
+            if name in ("rustfmt", "clippy", "clippy-all"):
+                require(paths, "empty Rust lint inputs")
+                info = run(tools[name])
+            else:
+                info = run([*tools[name], *paths])
             counts[name] = count
             if name.startswith("markdown"):
                 require(f"Linting: {count} file" in info, f"missing {name} files\n{info}")

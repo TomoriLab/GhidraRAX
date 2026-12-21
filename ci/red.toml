@@ -1,0 +1,12 @@
+# For the first library PR the commit adding this manifest is the RED skeleton.
+# For an existing API use mode = "existing" and replay new tests on the PR base.
+mode = "new"
+introduced = "crates/rax-core/Cargo.toml"
+
+[assertions]
+"bitwise.identical_read_resolves_xor" = "self-xor-mask"
+"bitwise.independent_w_registers_do_not_authorize_a_write" = "independent-w"
+"values.canonicalizes_unknown_ranges" = "unknown-payload"
+"values.only_fully_defined_values_can_be_consumed" = "partial-read"
+"session.step_and_resume_share_one_run" = "step-start"
+"ports.compares_declared_contracts_with_reviewed_matrix" = "port-contract-count"

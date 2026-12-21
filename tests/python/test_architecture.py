@@ -102,3 +102,18 @@ class BoundaryTests(unittest.TestCase):
             source.rename(moved)
             with self.assertRaisesRegex(CheckError, "package|java.desktop|javax.swing"):
                 arch.check_java(root)
+
+    def test_core_separates_values_instructions_and_sessions(self):
+        from scripts.python.common import ROOT
+
+        src = ROOT / "crates/rax-core/src"
+        for relative in [
+            "domain/value/masked.rs",
+            "domain/value/operand.rs",
+            "domain/instruction/qemu.rs",
+            "domain/instruction/contracts.rs",
+            "domain/execution/session.rs",
+        ]:
+            with self.subTest(path=relative):
+                self.assertTrue((src / relative).is_file(), f"missing domain source {relative}")
+        self.assertEqual({path.name for path in src.glob("*.rs")}, {"lib.rs"})

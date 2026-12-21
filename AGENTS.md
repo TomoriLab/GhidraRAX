@@ -6,7 +6,7 @@
   사용자의 변경을 덮어쓰거나 요청 없이 스테이징·커밋·푸시하지 않는다.
 - [구현 계획](docs/implementation-plan.ko.md)에서 변경할 기능의 통과 조건을 읽는다.
   현재 단계와 필수 작업은 [ci/stage.toml](ci/stage.toml)에서 확인한다.
-- 현재 0단계는 검사 도구와 오프라인 시안을 검증한다. 제품 커버리지는 미측정이다.
+- 현재 1a 단계의 제품 모듈은 `rax-core` 하나다. 실행 파일과 설치 ZIP은 만들지 않는다.
   시험용 ZIP을 설치용 확장으로 배포하지 않는다.
 
 ## 코드 배치
@@ -14,7 +14,9 @@
 - 셸 진입점은 `scripts/sh/`, Python 검사기는 `scripts/python/`,
   JavaScript 도구는 `scripts/js/`, JDK 검사 도구는 `scripts/java/`에 둔다.
   공통 규칙을 셸과 YAML에 중복 구현하지 않는다.
-- 테스트는 `tests/python/`과 `tests/js/`에 둔다. 검토한 합성 입력과 기대값은
+- Rust 코드는 `crates/rax-core/src/`에 두고 통합 시험은 `crates/rax-core/tests/`에 둔다.
+  제품 의존성을 추가하거나 이식 범위를 바꿀 때는 출처와 검증 기준을 확인한다.
+- 검사기 시험은 `tests/python/`과 `tests/js/`에 둔다. 검토한 합성 입력과 기대값은
   `tests/fixtures/`에 보관한다. 필수 테스트 목록은 `ci/stage.toml`과 함께 관리한다.
 - Python 개발 의존성은 `pyproject.toml`과 `uv.lock`으로 관리한다.
   패키지 변경은 `uv add --dev`나 `uv remove --dev`를 사용한다.
@@ -32,7 +34,7 @@
 리팩터링 후에도 같은 기준을 적용한다.
 
 최초 설치와 전체 검증은 Linux x86-64에서 저장소 루트를 기준으로 실행한다.
-[0단계 실행 안내](docs/stage-0.ko.md)에 도구 버전과 설치 조건이 있다.
+[1a 실행 안내](docs/stage-1a.ko.md)에 설치 조건과 PR의 실패 재현 절차가 있다.
 
 ```sh
 ./scripts/sh/bootstrap.sh
@@ -44,6 +46,8 @@
 | 대상 | 명령 |
 | --- | --- |
 | 단계와 파일 목록 | `./scripts/sh/verify.sh preflight` |
+| Rust 라이브러리 | `./scripts/sh/verify.sh rust-tests` |
+| Rust 커버리지 | `./scripts/sh/verify.sh coverage` |
 | Rust·Java 의존성 | `./scripts/sh/check-architecture.sh` |
 | 버전과 패키지 구성 | `./scripts/sh/check-version.sh` |
 | 원본과 배포 조건 | `./scripts/sh/check-licenses.sh` |
@@ -61,7 +65,9 @@
 - [계층 규칙](ci/architecture.toml)을 유지한다. 이식 코드는 원본 파일과 커밋,
   라이선스와 변경 범위를 [출처 목록](ci/third-party.toml)에 연결한다.
   원본 해시 일치만으로 출하를 승인하지 않는다.
-- 첫 제품 모듈을 추가할 때는 1a 검사와 워크플로를 함께 구현한다. 단계 선언만 올리거나
+- 제품 PR의 시험과 지정 단언은 [ci/red.toml](ci/red.toml)에 기록한다. 새 모듈의
+  골격과 구현은 서로 다른 커밋으로 검증한다. 기존 동작은 기준 커밋에서 재현한다.
+- 다음 제품 모듈을 추가할 때는 1b 검사와 워크플로를 함께 구현한다. 단계 선언만 올리거나
   검사 대상을 줄이지 않는다. 도입한 모듈의 각 커버리지 지표가 100%여야 한다.
 - 작업을 마칠 때 변경 경로와 실행한 명령, 실제 결과와 미검증 범위를 보고한다.
   로컬 검사, GitHub 호스팅 러너, 제품 실행과 배포 판정을 구분한다.

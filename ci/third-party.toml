@@ -1,4 +1,4 @@
-# No upstream code has been incorporated into a shipping binary at stage 0.
+# Stage 1a contains only the MIT-licensed QEMU data operations. No binaries ship.
 [distribution]
 zip = []
 separate = []
@@ -16,8 +16,16 @@ notice = "Copyright (c) 2010 Samsung Electronics."
 upstream_license = "MIT"
 review_basis = "MIT"
 module = "rax-core"
-usage = "planned-source-port"
-status = "pending"
+usage = "source-port"
+status = "ported"
+distribution = "blocked"
+destination = "crates/rax-core/src/domain/instruction/qemu.rs"
+modified = "2026-12-21"
+ranges = ["45-46", "285-291", "306-309", "1099-1106", "1327-1328", "2329-2330", "3031-3031", "3040-3041"]
+inputs = "No C headers, generated tables or macros copied. Masks use Rust u64."
+tests = "crates/rax-core/tests/bitwise.rs"
+ranges_sha256 = "2111aae4e9c8633fbbb5c00f5055773a61f5e87b9e09c2e914096ca18150a6d0"
+ported_sha256 = "27f9ed07eb644cd809d6d5948b960252095010fa53453e22a2f02d7512c40ed0"
 
 [ports.unicorn]
 version = "2.1.4"

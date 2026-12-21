@@ -1,4 +1,4 @@
-"""Replay an assertion against immutable trees in the stage-zero Rust fixture."""
+"""Read immutable Git snapshots and verify a single Rust assertion failure."""
 
 import os
 import re
@@ -10,24 +10,30 @@ from tempfile import TemporaryDirectory
 from .common import require, run
 
 
-def replay(repo, *, base, head, red, candidate, skeleton, test, case, assertion, refactor=False):
-    # A checkout or worktree must not redirect Git into the caller's repository.
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+class Repository:
+    """Read Git objects without inheriting a caller's index or worktree."""
 
-    def git(*args):
-        return run(["git", *args], repo, env=env)
+    def __init__(self, repo):
+        self.repo = repo
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
-    def tree(revision):
+    def git(self, *args):
+        return run(["git", *args], self.repo, env=self.env)
+
+    def commit(self, revision):
         require(
             re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", revision), "expected full commit SHA"
         )
         require(
-            git("rev-parse", "--verify", revision + "^{commit}").strip() == revision,
+            self.git("rev-parse", "--verify", revision + "^{commit}").strip() == revision,
             "expected full commit SHA",
         )
+
+    def tree(self, revision):
+        self.commit(revision)
         result = {}
-        for entry in git("ls-tree", "-rz", revision).split("\0"):
+        for entry in self.git("ls-tree", "-rz", revision).split("\0"):
             if not entry:
                 continue
             info, path = entry.split("\t", 1)
@@ -36,6 +42,47 @@ def replay(repo, *, base, head, red, candidate, skeleton, test, case, assertion,
             result[path] = (mode, oid)
         return result
 
+    def materialize(self, snapshot, folder):
+        for name, (_, oid) in snapshot.items():
+            path = folder / name
+            require(path.resolve().is_relative_to(folder), "bad proof path")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(
+                subprocess.check_output(
+                    ["git", "cat-file", "blob", oid], cwd=self.repo, env=self.env
+                )
+            )
+
+
+def check_failure(outcome, case, test, assertion):
+    code, diagnostic, source = outcome
+    # A label printed to stdout or a panic in setup is not an assertion failure.
+    pattern = rf"^thread '{re.escape(case)}'(?: \(\d+\))? panicked at {re.escape(test)}:(\d+):(\d+):\n([^\n]*)"
+    failures = re.findall(pattern, diagnostic, re.MULTILINE)
+    matched = False
+    if len(failures) == 1:
+        line, column, message = failures[0]
+        line_no = int(line) - 1
+        if 0 <= line_no < len(source.splitlines()):
+            statement = source.splitlines()[line_no][int(column) - 1 :]
+            matched = bool(re.match(r"assert(?:_eq|_ne)?!", statement)) and (
+                message == assertion
+                or re.fullmatch(r"assertion .+ failed: " + re.escape(assertion), message)
+                is not None
+            )
+    require(
+        code == 101
+        and f"test {case} ... FAILED" in diagnostic
+        and "1 failed" in diagnostic
+        and assertion
+        and matched,
+        f"expected assertion {assertion!r}, got {diagnostic}",
+    )
+
+
+def replay(repo, *, base, head, red, candidate, skeleton, test, case, assertion, refactor=False):
+    history = Repository(repo)
+    git, tree, env = history.git, history.tree, history.env
     first = tree(base)
     baseline, pr, merge = tree(red or base), tree(head), tree(candidate)
     if red:
@@ -86,13 +133,7 @@ def replay(repo, *, base, head, red, candidate, skeleton, test, case, assertion,
     def execute(snapshot):
         with TemporaryDirectory() as d:
             folder = Path(d)
-            for name, (_, oid) in snapshot.items():
-                path = folder / name
-                require(path.resolve().is_relative_to(folder), "bad proof path")
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(
-                    subprocess.check_output(["git", "cat-file", "blob", oid], cwd=repo, env=env)
-                )
+            history.materialize(snapshot, folder)
             run(
                 [
                     "rustc",
@@ -129,42 +170,17 @@ def replay(repo, *, base, head, red, candidate, skeleton, test, case, assertion,
             )
             return result.returncode, result.stdout, (folder / test).read_text()
 
-    def check_failure(outcome):
-        code, diagnostic, source = outcome
-        # A label printed to stdout or a panic in setup is not an assertion failure.
-        pattern = rf"^thread '{re.escape(case)}'(?: \(\d+\))? panicked at {re.escape(test)}:(\d+):(\d+):\n([^\n]*)"
-        failures = re.findall(pattern, diagnostic, re.MULTILINE)
-        matched = False
-        if len(failures) == 1:
-            line, column, message = failures[0]
-            line_no = int(line) - 1
-            if 0 <= line_no < len(source.splitlines()):
-                statement = source.splitlines()[line_no][int(column) - 1 :]
-                matched = bool(re.match(r"assert(?:_eq|_ne)?!", statement)) and (
-                    message == assertion
-                    or re.fullmatch(r"assertion .+ failed: " + re.escape(assertion), message)
-                    is not None
-                )
-        require(
-            code == 101
-            and f"test {case} ... FAILED" in diagnostic
-            and "1 failed" in diagnostic
-            and assertion
-            and matched,
-            f"expected assertion {assertion!r}, got {diagnostic}",
-        )
-
     failure = execute(baseline)
     code, diagnostic, _ = failure
     if refactor:
         require(code == 0 and "1 passed" in diagnostic, "refactor changed prior behavior")
     else:
-        check_failure(failure)
+        check_failure(failure, case, test, assertion)
     code, green, _ = execute(merge)
     require(code == 0 and "1 passed" in green, f"candidate failed: {green}")
     if red:
         # A new module must account for the assertion even if other code changed in the PR.
         restored = {**merge, **{name: baseline[name] for name in skeleton}}
         if restored != baseline:
-            check_failure(execute(restored))
+            check_failure(execute(restored), case, test, assertion)
     return diagnostic

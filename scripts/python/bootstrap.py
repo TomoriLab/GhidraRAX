@@ -87,7 +87,15 @@ def setup(group):
         from .licenses import check_sources
 
         check_sources(download=True)
-    if needs("architecture", "verification-tests"):
+    if needs(
+        "architecture",
+        "verification-tests",
+        "lint",
+        "rust-tests",
+        "coverage",
+        "semantic-checks",
+        "red-proof",
+    ):
         rust = STABLE["channel"]
         os.environ.update(RUSTUP_HOME=str(CARGO / "rustup"), CARGO_HOME=str(CARGO / "home"))
         cmd = [
@@ -115,7 +123,7 @@ def setup(group):
             ["npm", "--prefix", "scripts/js", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
             check=True,
         )
-    if needs("verification-tests"):
+    if needs("verification-tests", "coverage"):
         nightly = RUST["versions"]["nightly"]
         subprocess.run(
             [
@@ -131,7 +139,9 @@ def setup(group):
             ],
             check=True,
         )
-        for name in ("jacoco_agent", "jacoco_cli", "cargo-llvm-cov"):
+        install("cargo-llvm-cov")
+    if needs("verification-tests"):
+        for name in ("jacoco_agent", "jacoco_cli"):
             install(name)
         os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(TOOLS / "browsers")
         subprocess.run(
@@ -159,6 +169,9 @@ if __name__ == "__main__":
             "architecture",
             "lint",
             "semantic-checks",
+            "rust-tests",
+            "coverage",
+            "red-proof",
             "verification-tests",
         ],
     )

@@ -1,6 +1,8 @@
-"""Validate upstream provenance. No stage-zero record can authorize shipping code."""
+"""Validate upstream provenance. Local operation ports do not authorize binary distribution."""
 
+import hashlib
 import re
+from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -23,7 +25,7 @@ def check_manifest(data):
             "test_only": ["capstone", "unicorn", "qemu"],
             "external_host": ["ghidra"],
         },
-        "unexpected stage-zero distribution",
+        "unexpected pre-release distribution",
     )
     require(
         set(data["reference"]) == set(dist["test_only"] + dist["external_host"]),
@@ -46,7 +48,8 @@ def check_manifest(data):
         ):
             require(item.get(field), f"{name}: absent {field}")
         require(
-            item["status"] == "pending" and item["module"] == "rax-core",
+            item["status"] == ("ported" if name == "qemu" else "pending")
+            and item["module"] == "rax-core",
             f"{name}: unresolved approval",
         )
         require(
@@ -65,6 +68,68 @@ def check_manifest(data):
             + ("qemu/qemu" if name == "qemu" else "unicorn-engine/unicorn"),
             "unknown repository",
         )
+
+    qemu = data["ports"]["qemu"]
+    for key in (
+        "destination",
+        "ranges",
+        "modified",
+        "inputs",
+        "tests",
+        "distribution",
+        "ranges_sha256",
+        "ported_sha256",
+    ):
+        require(qemu.get(key), f"QEMU port missing {key}")
+    require(
+        qemu["destination"] == "crates/rax-core/src/domain/instruction/qemu.rs"
+        and qemu["tests"] == "crates/rax-core/tests/bitwise.rs"
+        and qemu["usage"] == "source-port"
+        and qemu["distribution"] == "blocked",
+        "QEMU target or distribution mismatch",
+    )
+    require(
+        set(qemu["functions"])
+        == {"fold_and", "fold_or", "fold_xor", "fold_xx_to_i", "args_are_copies", "ts_are_copies"},
+        "QEMU upstream functions missing",
+    )
+    date.fromisoformat(qemu["modified"])
+
+
+def check_qemu_port(record, original, port):
+    notice = original.partition("*/")[0] + "*/"
+    require(
+        record["notice"] in notice and port.startswith(notice),
+        "QEMU copyright and MIT notice missing",
+    )
+    require(
+        record["revision"] in port and record["modified"] in port,
+        "QEMU adaptation metadata mismatch",
+    )
+    source = original.splitlines(keepends=True)
+    named = {"ts_are_copies": "args_are_copies"}
+    for name in record["functions"]:
+        require(
+            re.search(r"^fn " + re.escape(named.get(name, name)) + r"\(", port, re.MULTILINE),
+            f"{name} not mapped to Rust",
+        )
+    previous = 0
+    reviewed = hashlib.sha256()
+    for span in record["ranges"]:
+        require(re.fullmatch(r"[0-9]+-[0-9]+", span), "invalid QEMU range")
+        start, end = map(int, span.split("-"))
+        require(previous < start <= end <= len(source), f"invalid QEMU line range {span}")
+        reviewed.update("".join(source[start - 1 : end]).encode())
+        previous = end
+    require(
+        reviewed.hexdigest() == record["ranges_sha256"],
+        "QEMU source ranges differ from reviewed fragments",
+    )
+    require((ROOT / record["tests"]).is_file(), "QEMU port tests absent")
+    require(
+        hashlib.sha256(port.encode()).hexdigest() == record["ported_sha256"],
+        "QEMU port changed without updating provenance",
+    )
 
 
 def check_sources(*, download=False):
@@ -119,6 +184,8 @@ def check_sources(*, download=False):
         text = path.read_text()
         for token in (item["notice"], *item["functions"]):
             require(token in text, f"{name}: original lacks {token}")
+        if name == "qemu":
+            check_qemu_port(item, text, (ROOT / item["destination"]).read_bytes().decode())
         print(
             f"{name} {item['revision']} {item['review_basis']} verified, not approved for distribution"
         )

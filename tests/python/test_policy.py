@@ -67,27 +67,32 @@ class ReceiptTests(unittest.TestCase):
     def test_receipts_are_bound_to_job_policy_and_implementation(self):
         import json
 
+        from scripts.python import product
         from scripts.python.common import ROOT, sha256
-        from scripts.python.policy import BASE_JOBS, check_receipts
+        from scripts.python.policy import SUPPORTED, active_jobs, check_receipts
 
         revision = "f" * 40
+        required = active_jobs("local")
 
         from scripts.python.common import toml
         from scripts.python.policy import expected_counts
 
-        budgets = expected_counts(toml(ROOT / "ci/stage.toml"))
+        cfg = toml(ROOT / "ci/stage.toml")
+        budgets = expected_counts(cfg)
+        identity = product.identity(cfg)
 
         def summary(name):
             return {
                 "job": name,
+                "product": identity,
                 "revision": revision,
-                "stage": "0",
+                "stage": SUPPORTED,
                 "event": "local",
                 "publication": "blocked",
                 "count": sum(budgets[name].values()),
                 "counts": budgets[name],
                 "product_zip": False,
-                "coverage": "unmeasured",
+                "coverage": "pending",
                 "result": "success",
                 "manifest": sha256(ROOT / "ci/stage.toml"),
             }
@@ -95,20 +100,45 @@ class ReceiptTests(unittest.TestCase):
         def package(data):
             return {"result": "success", "outputs": {"receipt": json.dumps(data)}}
 
-        completed = {j: package(summary(j)) for j in BASE_JOBS - {"quality-gate"}}
+        completed = {j: package(summary(j)) for j in required - {"quality-gate"}}
         completed["preflight"] = package(
             {
                 **summary("preflight"),
-                "jobs": sorted(BASE_JOBS),
+                "jobs": sorted(required),
+                "red_required": False,
                 "files": sum(budgets["preflight"].values()),
             }
         )
-        self.assertEqual(check_receipts(completed, revision, "local"), 6)
+        proof = {
+            "module": product.MODULE,
+            "toolchain": product.NIGHTLY,
+            "revision": revision,
+            "metrics": {key: {"count": 2, "covered": 2} for key in product.METRICS},
+            "report_sha256": "a" * 64,
+        }
+        completed["coverage"] = package(
+            {**summary("coverage"), "coverage": "100%", "measurement": proof}
+        )
+        self.assertEqual(check_receipts(completed, revision, "local"), 8)
+        skipped = {"result": "skipped", "outputs": {}}
+        self.assertEqual(check_receipts({**completed, "red-proof": skipped}, revision, "local"), 8)
+        for job in required - {"quality-gate"}:
+            with self.subTest(skip=job), self.assertRaisesRegex(CheckError, job):
+                check_receipts({**completed, job: skipped}, revision, "local")
+        with self.assertRaisesRegex(CheckError, "red-proof"):
+            check_receipts({**completed, "red-proof": {"result": "failure"}}, revision, "local")
+        with self.assertRaisesRegex(CheckError, "coverage"):
+            check_receipts(
+                {**completed, "coverage": package({**summary("coverage"), "coverage": "100%"})},
+                revision,
+                "local",
+            )
         for key, value in [
             ("revision", "0" * 40),
-            ("stage", "1a"),
+            ("stage", "0"),
             ("manifest", "0" * 64),
             ("job", "ignored"),
+            ("product", {"product_version": "0.0.0-dev"}),
             ("event", "tag"),
             ("count", 0),
             ("count", True),
@@ -122,8 +152,12 @@ class ReceiptTests(unittest.TestCase):
                 check_receipts({**completed, "lint": bad}, revision, "local")
         for job, field, value in [
             ("preflight", "files", 0),
+            ("preflight", "red_required", True),
+            ("coverage", "coverage", "pending"),
+            ("coverage", "measurement", {**proof, "metrics": {}}),
+            ("rust-tests", "counts", {}),
             ("preflight", "jobs", []),
-            ("preflight", "jobs", sorted(BASE_JOBS)[:-1]),
+            ("preflight", "jobs", sorted(required)[:-1]),
             ("semantic-checks", "count", 1),
             ("verification-tests", "count", 1),
             ("lint", "count", 999),
@@ -142,6 +176,8 @@ class ReceiptTests(unittest.TestCase):
             "lint",
             "preflight",
             "license-check",
+            "rust-tests",
+            "coverage",
         ):
             changed = summary(field)
             distorted = dict(changed["counts"])

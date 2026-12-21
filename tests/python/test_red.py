@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.python.common import CheckError, run
+from scripts.python.common import ROOT, CheckError, run
 from scripts.python.red import replay
 
 BUG = "pub fn allow(_: u32, _: u32) -> bool { true }\n"
@@ -20,7 +20,7 @@ TEST_PATH = "tests/previous.rs"
 CODE = "src/permission.rs"
 
 
-class RedTests(unittest.TestCase):
+class GitFixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -31,9 +31,6 @@ class RedTests(unittest.TestCase):
             self.env[f"GIT_{role}_EMAIL"] = "fixture@example.invalid"
         self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         self.git("init", "--quiet", "--template=")
-        self.base = self.snapshot(None, {"README.md": "fixture\n"})
-        self.red = self.snapshot(self.base, {TEST_PATH: CASE, CODE: BUG})
-        self.green = self.snapshot(self.red, {CODE: FIXED})
 
     def git(self, *args):
         return run(["git", *args], self.repo, env=self.env).strip()
@@ -49,6 +46,14 @@ class RedTests(unittest.TestCase):
             self.git("update-index", "--add", "--cacheinfo", f"100644,{blob},{name}")
         parents = ["-p", base] if base else []
         return self.git("commit-tree", self.git("write-tree"), *parents, "-m", "fixture")
+
+
+class RedTests(GitFixture):
+    def setUp(self):
+        super().setUp()
+        self.base = self.snapshot(None, {"README.md": "fixture\n"})
+        self.red = self.snapshot(self.base, {TEST_PATH: CASE, CODE: BUG})
+        self.green = self.snapshot(self.red, {CODE: FIXED})
 
     def proof(self, **updates):
         args = {
@@ -177,3 +182,124 @@ class RedTests(unittest.TestCase):
         head = self.snapshot(red, {CODE: FIXED, dummy: FIXED})
         with self.assertRaisesRegex(CheckError, "expected assertion"):
             self.proof(base=base, red=red, head=head, candidate=head, skeleton={dummy})
+
+
+class CargoProofTests(GitFixture):
+    manifest = "crates/rax-core/Cargo.toml"
+    source = "crates/rax-core/src/lib.rs"
+    case = "crates/rax-core/tests/previous.rs"
+    definition = 'mode = "new"\nintroduced = "crates/rax-core/Cargo.toml"\n[assertions]\n"previous.previous_execution" = "previous-execution"\n'
+    probe = "use rax_core::allow;\n" + CASE[CASE.index("#[test]") :].replace("permission::", "")
+
+    def setUp(self):
+        super().setUp()
+        self.base = self.snapshot(
+            None,
+            {
+                name: (ROOT / name).read_text()
+                for name in (".cargo/config.toml", "docs/engine-port-matrix.csv")
+            },
+        )
+        self.skeleton = {
+            name: (ROOT / name).read_text() for name in ("Cargo.toml", "Cargo.lock", self.manifest)
+        }
+        self.skeleton.update({self.source: BUG, self.case: self.probe})
+        self.red = self.snapshot(self.base, self.skeleton)
+        self.implemented = {self.source: FIXED, "ci/red.toml": self.definition}
+        self.green = self.snapshot(self.red, self.implemented)
+
+    def proof(self, base=None, head=None, candidate=None):
+        from scripts.python import cargo_red
+
+        with tempfile.TemporaryDirectory() as folder:
+            evidence = cargo_red.verify(
+                self.repo,
+                base or self.base,
+                head or self.green,
+                candidate or head or self.green,
+                Path(folder),
+            )
+            self.assertIn(
+                "previous-execution",
+                (Path(folder) / "red-previous.previous_execution.log").read_text(),
+            )
+            self.assertIn(
+                "1 passed", (Path(folder) / "green-previous.previous_execution.log").read_text()
+            )
+            return evidence
+
+    def test_cargo_new_and_existing_failure_proofs(self):
+        from scripts.python import cargo_red, policy
+
+        proof = self.proof()
+        self.assertEqual(self.red, proof["red"])
+        self.assertIn(
+            "red-proof", policy.active_jobs("pull_request", self.base, self.green, self.repo)
+        )
+        docs = self.snapshot(self.green, {"README.md": "fixture\n"})
+        self.assertNotIn(
+            "red-proof", policy.active_jobs("pull_request", self.green, docs, self.repo)
+        )
+        cargo_red.check_proof(proof, self.base, self.green, self.green, self.repo)
+        for key in ("red", "inputs", "assertions", "candidate", "base", "head"):
+            with self.subTest(key=key), self.assertRaisesRegex(CheckError, "red-proof"):
+                cargo_red.check_proof(
+                    {**proof, key: None}, self.base, self.green, self.green, self.repo
+                )
+        modified = self.snapshot(
+            self.red,
+            {
+                self.source: FIXED,
+                self.case: self.probe + "\n",
+                "ci/red.toml": self.definition.replace('mode = "new"', 'mode = "existing"'),
+            },
+        )
+        self.assertIsNone(self.proof(base=self.red, head=modified)["red"])
+
+    def test_cargo_rejects_changed_inputs_and_history(self):
+        dirty = self.snapshot(self.base, {**self.skeleton, "ci/skipped": "bad"})
+        tampered = self.snapshot(dirty, self.implemented)
+        for head, candidate, reason in [
+            (tampered, None, "scope"),
+            (self.snapshot(self.green, {self.case: self.probe + "\n"}), None, "inputs"),
+            (
+                self.green,
+                self.snapshot(self.green, {"docs/engine-port-matrix.csv": "new"}),
+                "inputs",
+            ),
+            (self.green, self.red, "ancestor"),
+            (
+                self.snapshot(self.green, {"Cargo.toml": self.skeleton["Cargo.toml"] + "\n"}),
+                None,
+                "inputs",
+            ),
+            (self.snapshot(self.base, {**self.skeleton, **self.implemented}), None, "distinct"),
+        ]:
+            with self.subTest(head=head), self.assertRaisesRegex(CheckError, reason):
+                self.proof(head=head, candidate=candidate)
+
+    def test_cargo_demands_one_real_assertion_and_green(self):
+        for broken, final, reason in [
+            ({self.source: FIXED}, self.implemented, "expected assertion"),
+            ({self.source: "syntax error"}, self.implemented, "could not compile"),
+            ({self.source: BUG}, {**self.implemented, self.source: BUG}, "candidate failed"),
+            (
+                {self.case: self.probe.replace("previous_execution", "wrong_test")},
+                self.implemented,
+                "discovery",
+            ),
+            (
+                {self.case: self.probe.replace("previous-execution", "other-assertion")},
+                self.implemented,
+                "expected assertion",
+            ),
+            (
+                {"crates/rax-core/src/orphan.rs": "// not compiled\n"},
+                self.implemented,
+                "not compiled",
+            ),
+        ]:
+            red = self.snapshot(self.base, {**self.skeleton, **broken})
+            green = self.snapshot(red, final)
+            with self.subTest(reason=reason), self.assertRaisesRegex(CheckError, reason):
+                self.proof(head=green)

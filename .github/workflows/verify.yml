@@ -5,6 +5,9 @@ on:
       event:
         type: string
         required: true
+      head:
+        type: string
+        default: ''
       base:
         type: string
         default: ''
@@ -18,6 +21,7 @@ defaults:
 
 env:
   BASE_SHA: ${{ inputs.base }}
+  PR_HEAD_SHA: ${{ inputs.head }}
   CHECK_EVENT: ${{ inputs.event }}
 
 jobs:
@@ -235,18 +239,118 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  rust-tests:
+    name: rust-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: preflight
+    outputs:
+      receipt: ${{ steps.check.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+          python-version: '3.15.2'
+      - run: ./scripts/sh/bootstrap.sh rust-tests
+      - name: Run rust-tests
+        id: check
+        run: ./scripts/sh/verify.sh rust-tests --github --event "$CHECK_EVENT" --base "$BASE_SHA" --ref "$GITHUB_REF"
+      - name: Save diagnostics
+        if: ${{ always() && steps.check.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .ci-results/*.json
+            .ci-results/*.log
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  coverage:
+    name: coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: preflight
+    outputs:
+      receipt: ${{ steps.check.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+          python-version: '3.15.2'
+      - run: ./scripts/sh/bootstrap.sh coverage
+      - name: Run coverage
+        id: check
+        run: ./scripts/sh/verify.sh coverage --github --event "$CHECK_EVENT" --base "$BASE_SHA" --ref "$GITHUB_REF"
+      - name: Save diagnostics
+        if: ${{ always() && steps.check.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .ci-results/*.json
+            .ci-results/*.log
+            .ci-results/coverage/html/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  red-proof:
+    name: red-proof
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: preflight
+    if: ${{ needs.preflight.result == 'success' && fromJSON(needs.preflight.outputs.receipt).red_required }}
+    outputs:
+      receipt: ${{ steps.check.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+          python-version: '3.15.2'
+      - run: ./scripts/sh/bootstrap.sh red-proof
+      - name: Run red-proof
+        id: check
+        run: ./scripts/sh/verify.sh red-proof --github --event "$CHECK_EVENT" --base "$BASE_SHA" --ref "$GITHUB_REF"
+      - name: Save diagnostics
+        if: ${{ always() && steps.check.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: red-proof-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .ci-results/*.json
+            .ci-results/*.log
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
   quality-gate:
     name: quality-gate
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     if: ${{ always() }}
-    needs: [preflight, architecture, license-check, lint, verification-tests, semantic-checks]
+    needs: [preflight, architecture, license-check, lint, verification-tests, semantic-checks, rust-tests, coverage, red-proof]
     env:
       STAGE_NEEDS: ${{ toJSON(needs) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.14.0'

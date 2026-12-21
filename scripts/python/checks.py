@@ -1,4 +1,4 @@
-"""Stage-zero jobs run the same checks locally and on GitHub-hosted runners."""
+"""Verification jobs run the same checks locally and on GitHub-hosted runners."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import json
 import os
 import unittest
 
-from . import architecture, licenses, lint, policy, semantics
+from . import architecture, licenses, lint, policy, product, semantics
 from .bootstrap import CONFIG, RUST, STABLE, checked
 from .common import CARGO, JDK, REPORTS, ROOT, TOOLS, require, run, toml
 
@@ -98,16 +98,24 @@ def verify(name):
     if name == "architecture":
         toolchains()
         architecture.verify()
-        return {"architecture": suite("architecture")}
+        return {"architecture": suite("architecture"), "members": architecture.check_rust(ROOT)}
     if name == "license-check":
         return {"ports": licenses.check_sources(), "licenses": suite("licenses")}
     if name == "semantic-checks":
-        return {**semantics.verify(), "semantics": suite("semantics")}
+        return {
+            **semantics.verify(),
+            "semantics": suite("semantics"),
+            **product.cargo_tests(semantic=True),
+        }
     if name == "lint":
         return lint.check()
+    if name == "rust-tests":
+        product.workspace()
+        return product.cargo_tests()
     if name == "check-version":
         toolchains()
-        return {"version": suite("version")}
+        product.workspace()
+        return {"version": suite("version"), "workspace": 1}
     if name == "verification-tests":
         toolchains(coverage=True)
         groups = policy.VERIFICATION_SUITES

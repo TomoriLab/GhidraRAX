@@ -8,8 +8,9 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import lint, semantics
+from . import lint, product, semantics
 from .common import ROOT, CheckError, files, require, run, sha256, toml
+from .red import Repository
 
 STAGES = ("0", "1a", "1b", "2", "3", "4", "5", "6", "7", "8")
 BASE_JOBS = frozenset(
@@ -23,13 +24,22 @@ BASE_JOBS = frozenset(
         "quality-gate",
     }
 )
-SUPPORTED = "0"
-VERIFICATION_SUITES = ("entrypoints", "policy", "version", "red", "coverage", "lint", "desktop")
+SUPPORTED = "1a"
+VERIFICATION_SUITES = (
+    "entrypoints",
+    "core",
+    "policy",
+    "version",
+    "red",
+    "coverage",
+    "lint",
+    "desktop",
+)
 BROWSERS = ("chromium", "firefox", "webkit")
 
 
 def expected_counts(config):
-    """Recompute stage-zero denominators without reading any job's reported totals."""
+    """Recompute required denominators without reading any job's reported totals."""
     suites = config["suites"]
     require(
         set(suites) == {*VERIFICATION_SUITES, "licenses", "architecture", "semantics"},
@@ -54,19 +64,27 @@ def expected_counts(config):
         x86 = rule["language_id"] == "x86:LE:64:default"
         pairs = 9 if rule["code_bytes"] == "0x83c020" else 8
         encodings[case] = pairs * (64 if x86 else 16)
+    rust = {f"{product.MODULE}.{key}": len(cases) for key, cases in config["rust"]["tests"].items()}
+    semantic = {
+        f"{product.MODULE}.{key}": rust[f"{product.MODULE}.{key}"]
+        for key in product.SEMANTIC_SUITES
+    }
     return {
         "preflight": {
             "files": len(config["required_files"]),
             "tests": len(config["required_tests"]),
         },
-        "architecture": {"architecture": tests["architecture"]},
+        "architecture": {"architecture": tests["architecture"], "members": len(config["modules"])},
         "license-check": {
             "ports": len(toml(ROOT / "ci/third-party.toml")["ports"]),
             "licenses": tests["licenses"],
         },
         "lint": {key: len(paths) for key, paths in lint.targets().items()},
         "verification-tests": verification,
-        "semantic-checks": {**encodings, "semantics": tests["semantics"]},
+        "semantic-checks": {**encodings, "semantics": tests["semantics"], **semantic},
+        "rust-tests": rust,
+        "coverage": {product.MODULE: len(config["rust"]["sources"])},
+        "red-proof": {"assertions": len(toml(ROOT / "ci/red.toml")["assertions"])},
     }
 
 
@@ -111,6 +129,17 @@ def stage_jobs(stage, languages, changes=False, event="local"):
     return jobs
 
 
+def active_jobs(event, base="", head="", root=ROOT):
+    changed = False
+    if event == "pull_request":
+        history = Repository(root)
+        history.commit(base)
+        history.commit(head)
+        paths = history.git("diff", "--name-only", "--no-renames", "-z", f"{base}...{head}", "--")
+        changed = product.requires_red(paths.split("\0"))
+    return stage_jobs(SUPPORTED, {"rust"}, changes=changed, event=event)
+
+
 def detect(paths: list[Path]) -> Stage:
     languages = set()
     packages = set()
@@ -147,6 +176,11 @@ def validate_gate(required: set[str], jobs: dict):
 
 def read_manifest(data: dict) -> Stage:
     stage = Stage(data["ci_gate_stage"], set(data["languages"]))
+    if stage.name == "1a":
+        require(
+            data["modules"] == [product.MODULE] and data["languages"] == ["rust"],
+            "1a requires only the rax-core Rust library",
+        )
     mandatory = stage_jobs(stage.name, stage.languages)
     require(set(data["required_jobs"]) == mandatory, "stage and required_jobs differ")
     require(len(data["required_jobs"]) == len(mandatory), "duplicate required job")
@@ -173,7 +207,9 @@ def base_manifest(revision: str):
     return tomllib.loads(run(["git", "show", revision + ":ci/stage.toml"]))
 
 
-def preflight(event: str, ref: str = "", base: str = "", root: Path = ROOT) -> dict:
+def preflight(
+    event: str, ref: str = "", base: str = "", root: Path = ROOT, *, head: str = ""
+) -> dict:
     require(
         event in {"local", "pull_request", "merge_group", "push", "tag", "workflow_dispatch"},
         "unsupported event",
@@ -184,7 +220,8 @@ def preflight(event: str, ref: str = "", base: str = "", root: Path = ROOT) -> d
     )
     config = toml(root / "ci/stage.toml")
     declared = read_manifest(config)
-    present = detect(files(root))
+    paths = files(root)
+    present = detect(paths)
     require(
         declared.rank >= present.rank and declared.languages == present.languages,
         f"stage {declared.name} hides product sources requiring {present.name}",
@@ -204,6 +241,11 @@ def preflight(event: str, ref: str = "", base: str = "", root: Path = ROOT) -> d
                     set(methods) <= set(config["suites"].get(name, ())),
                     f"{name}: mandatory tests removed",
                 )
+            for name, methods in prior.get("rust", {}).get("tests", {}).items():
+                require(
+                    set(methods) <= set(config["rust"]["tests"].get(name, ())),
+                    f"{name}: mandatory Rust tests removed",
+                )
             changed_inputs = sorted(
                 key
                 for key, digest in config["inputs"].items()
@@ -217,7 +259,16 @@ def preflight(event: str, ref: str = "", base: str = "", root: Path = ROOT) -> d
                     == json.dumps(contract, sort_keys=True),
                     f"{port}: protected contract changed",
                 )
-    require(not config["modules"], "stage 0 has no product modules")
+    product.inventory(config, paths)
+    jobs = active_jobs(event, base, head, root)
+    excluded = {
+        "java-tests": "Java extension not introduced",
+        "integration": "requires the Java extension and workers in 1b",
+        "package-smoke": "no installation ZIP before 1b",
+        "desktop-acceptance": "requires release rehearsal or tag at stage 2+",
+    }
+    if "red-proof" not in jobs:
+        excluded["red-proof"] = "only required for a PR changing product inputs"
     require(len(config["ports"]) == 10, "expected ten required encodings")
     for name in config["required_files"] + config["required_tests"]:
         path = root / name
@@ -234,31 +285,35 @@ def preflight(event: str, ref: str = "", base: str = "", root: Path = ROOT) -> d
     semantics.verify_smoke(semantics.smoke_rows(root), root=root, decode=False)
     return {
         "changed_inputs": changed_inputs,
+        "product": product.identity(config, root),
         "stage": declared.name,
-        "jobs": sorted(BASE_JOBS),
-        "coverage": "unmeasured",
+        "jobs": sorted(jobs),
+        "red_required": "red-proof" in jobs,
+        "coverage": "pending",
         "publication": "blocked",
         "product_zip": False,
         "event": event,
         "files": len(config["required_files"]) + len(config["required_tests"]),
-        "not_applicable": {
-            "product": "stage 0 has no product modules or installation ZIP",
-            "desktop-acceptance": "requires release rehearsal or tag at stage 2+",
-        },
+        "not_applicable": excluded,
     }
 
 
-def check_receipts(needs, revision, event):
+def check_receipts(needs, revision, event, base="", head=""):
     config = toml(ROOT / "ci/stage.toml")
     stage = read_manifest(config)
     require(stage.name == SUPPORTED, "wrong gate stage")
     planned = expected_counts(config)
-    expected = BASE_JOBS - {"quality-gate"}
+    identity = product.identity(config)
+    jobs = active_jobs(event, base, head)
+    expected = jobs - {"quality-gate"}
     require(
         isinstance(needs, dict) and all(isinstance(v, dict) for v in needs.values()),
         "malformed job results",
     )
-    validate_gate(expected, {k: v.get("result") for k, v in needs.items()})
+    statuses = {k: v.get("result") for k, v in needs.items()}
+    if "red-proof" not in jobs and "red-proof" in statuses:
+        require(statuses.pop("red-proof") == "skipped", "unexpected red-proof result")
+    validate_gate(expected, statuses)
     for name in sorted(expected):
         try:
             item = json.loads(needs[name]["outputs"]["receipt"])
@@ -271,13 +326,14 @@ def check_receipts(needs, revision, event):
         require(
             item.get("job") == name
             and item.get("revision") == revision
-            and item.get("stage") == SUPPORTED,
-            f"{name}: wrong SHA, job or stage",
+            and item.get("stage") == SUPPORTED
+            and item.get("product") == identity,
+            f"{name}: wrong SHA, job, stage or product",
         )
         require(
             item.get("event") == event
             and item.get("publication") == "blocked"
-            and item.get("coverage") == "unmeasured"
+            and item.get("coverage") == ("100%" if name == "coverage" else "pending")
             and item.get("product_zip") is False,
             f"{name}: invalid policy result",
         )
@@ -286,9 +342,16 @@ def check_receipts(needs, revision, event):
             type(item.get("count")) is int and item["count"] == total,
             f"{name}: expected {total} checks, got {item.get('count')!r}",
         )
+        if name == "coverage":
+            product.check_measurement(item.get("measurement"), revision)
+        if name == "red-proof":
+            from .cargo_red import check_proof
+
+            check_proof(item.get("proof"), base, head, revision)
         if name == "preflight":
             require(
-                item.get("jobs") == sorted(BASE_JOBS)
+                item.get("jobs") == sorted(jobs)
+                and item.get("red_required") is ("red-proof" in jobs)
                 and type(item.get("files")) is int
                 and item["files"] == total,
                 "preflight: required job or file inventory mismatch",
@@ -298,6 +361,6 @@ def check_receipts(needs, revision, event):
         )
     require(
         event != "tag" and not os.getenv("GITHUB_REF", "").startswith("refs/tags/"),
-        "publication blocked at stage 0",
+        "publication blocked at stage 1a",
     )
     return len(expected)

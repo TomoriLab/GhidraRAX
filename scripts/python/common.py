@@ -94,5 +94,5 @@ def run(args, cwd=ROOT, *, env=None, timeout=180, input_text=None, expected=0) -
 def host() -> None:
     require(
         (platform.system(), platform.machine()) == ("Linux", "x86_64"),
-        "stage 0 requires Linux x86-64",
+        "verification requires Linux x86-64",
     )

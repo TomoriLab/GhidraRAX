@@ -15,4 +15,5 @@ jobs:
     uses: ./.github/workflows/verify.yml
     with:
       event: ${{ github.event_name }}
+      head: ${{ github.event.pull_request.head.sha || '' }}
       base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || '' }}
