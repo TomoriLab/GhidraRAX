@@ -24,7 +24,7 @@ BASE_JOBS = frozenset(
         "quality-gate",
     }
 )
-SUPPORTED = "6"
+SUPPORTED = "7"
 VERIFICATION_SUITES = (
     "entrypoints",
     "core",
@@ -90,6 +90,7 @@ def expected_counts(config):
             "semantics": tests["semantics"],
             "port-review": 2,
             "analysis": 6,
+            "qemu": 18,
             **semantic,
         },
         "rust-tests": rust,
@@ -97,6 +98,8 @@ def expected_counts(config):
         "java-tests": {key: len(methods) for key, methods in config["java"]["tests"].items()},
         "integration": {
             "branches": 2,
+            "linux-X11": 1,
+            "linux-Wayland": 1,
             "handshake": 8,
             "isolation": 7,
             "lost-peer": 3,
@@ -186,6 +189,8 @@ def detect(paths: list[Path]) -> Stage:
             or path.parts[0] == "extension"
         ):
             languages.add("java")
+    if Path("crates/rax-core/src/domain/process/elf.rs") in paths:
+        return Stage("7", languages)
     if Path("crates/rax-analysis/src/domain/symbolic.rs") in paths:
         return Stage("6", languages)
     if Path("extension/src/main/java/ghidrarax/infrastructure/edit/ProgramEditor.java") in paths:

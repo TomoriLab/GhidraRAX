@@ -79,16 +79,20 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
     private final AnalysisJobs jobs=new AnalysisJobs();
     private AnalysisJobs.Key followed;
     private final ComponentProviderAdapter provider;
+    private final LinuxSessions processes;
     private volatile Binding active;
     private long generation;
 
     public GhidraRAXPlugin(PluginTool tool) {
         super(tool);
+        processes=new LinuxSessions(tasks,()->instance,
+            (program,address)->tool.getService(GoToService.class).goTo(address,program));
         tabs.addTab("Execution",panel);
         tabs.addTab("Function",function);
         tabs.addTab("CPU",cpu);
         tabs.addTab("Changes",changes);
         tabs.addTab("Paths",paths);
+        tabs.addTab("Linux",processes.panel);
         provider = new ComponentProviderAdapter(tool,"GhidraRAX",getName()) {
             {
                 setDefaultWindowPosition(WindowPosition.BOTTOM);
@@ -99,6 +103,11 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         selectionAction("Emulate Selection",false);
         selectionAction("Run Selection Once",true);
         locationAction("Analyze Function",this::inspectFunction);
+        locationAction("Emulate Linux Process",context->{
+            provider.setVisible(true);
+            tabs.setSelectedComponent(processes.panel);
+            processes.show(context.getProgram());
+        });
         locationAction("Review Function Changes",context->review(
             context.getProgram(),context.getAddress(),null));
         locationAction("Emulate Function",context->launch(context,
@@ -258,6 +267,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         followed=null;
         function.clear();
         active=null;
+        processes.detach();
         for (var binding:sessions.values()) {
             binding.guard.cancel();
             tasks.execute(binding::close);
@@ -268,7 +278,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         panel.clear();
     }
 
-    private static WorkerClient connect(Consumer<? super Location> listing,Consumer<? super String> presented)
+    static WorkerClient connect(Consumer<? super Location> listing,Consumer<? super String> presented)
             throws IOException {
         var source=GhidraRAXPlugin.class.getProtectionDomain().getCodeSource().getLocation();
         var home=Path.of(java.net.URI.create(source.toExternalForm())).getParent().getParent();

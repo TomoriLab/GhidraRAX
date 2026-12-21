@@ -8,7 +8,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from . import coverage, distribution, ghidra, integration, process_checks, product
+from . import coverage, distribution, ghidra, integration, linux_reference, process_checks, product
 from .bootstrap import RUST, checked
 from .common import JDK, REPORTS, ROOT, CheckError, require, run, sha256, toml, write_json
 
@@ -22,6 +22,7 @@ def denominators(config):
     result["extension"] = len(config["java"]["sources"])
     for backend in distribution.BACKENDS:
         result[backend] = 2
+        result[f"linux-{backend}"] = 2
     return result
 
 
@@ -54,7 +55,7 @@ def instrumented_environment(folder, metadata):
     return env
 
 
-def profile_evidence(folder, env, backend):
+def profile_evidence(folder, env, backend, *, windows=2):
     llvm = (
         Path(run(["rustc", "--print", "sysroot"], env=env).strip())
         / "lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-profdata"
@@ -72,8 +73,8 @@ def profile_evidence(folder, env, backend):
             ):
                 hits.setdefault(binary, []).append({"file": path.name, "sha256": sha256(path)})
     require(
-        len(hits.get("rax-worker", ())) == 1 and len(hits.get("rax-ui", ())) == 2,
-        f"{backend}: expected one worker and two rendered window profiles, got {hits}",
+        len(hits.get("rax-worker", ())) == 1 and len(hits.get("rax-ui", ())) == windows,
+        f"{backend}: expected one worker and {windows} rendered window profiles, got {hits}",
     )
     write_json(REPORTS / f"profiles-{backend}.json", hits)
     return len(hits)
@@ -290,6 +291,13 @@ def measure(revision):
                 {"LLVM_PROFILE_FILE": str(folder / f"{backend}-%p-%m.profraw")},
             )
             counts[backend] = profile_evidence(folder, env, backend)
+            label = f"linux-{backend}"
+            linux_reference.display(
+                folder / "debug",
+                backend,
+                {"LLVM_PROFILE_FILE": str(folder / f"{label}-%p-%m.profraw")},
+            )
+            counts[label] = profile_evidence(folder, env, label, windows=1)
         failures = []
         try:
             counts["extension"], extension = jvm(folder, env, metadata, cfg["java"])

@@ -112,6 +112,7 @@ pub enum Rejection {
     Storage,
     Recovering,
     Stopped(Stop),
+    Guest(crate::ProcessFault),
 }
 pub type Outcome<T> = Result<T, Rejection>;
 

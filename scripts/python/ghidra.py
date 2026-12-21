@@ -90,6 +90,7 @@ def installed(zip_path, host, backend, *, agent=None, extra=None):
             "-Xmx1g",
             f"-Duser.home={d}",
             f"-Djava.io.tmpdir={d}",
+            f"-Drax.root={ROOT}",
             "-Duser.language=en",
             "-Duser.country=US",
         ]
@@ -108,7 +109,11 @@ def installed(zip_path, host, backend, *, agent=None, extra=None):
                         raise CheckError(
                             f"{host} {backend}: launch timed out\n{report.read_text()[-1200:]}"
                         )
-                    signals = [f"RAX_FRAME {backend}", f"RAX_STALE {backend}"]
+                    signals = [
+                        f"RAX_PROCESS {backend}",
+                        f"RAX_FRAME {backend}",
+                        f"RAX_STALE {backend}",
+                    ]
                     if sent < len(signals) and signals[sent] in report.read_text():
                         name = "GhidraRAX Inspector" if backend == "X11" else "Weston"
                         finder = [
@@ -132,7 +137,7 @@ def installed(zip_path, host, backend, *, agent=None, extra=None):
                     proc.wait()
         body = report.read_text()
         require(
-            proc.returncode == 0 and sent == 2 and f"RAX_HOST_OK 12.2 {backend}" in body,
+            proc.returncode == 0 and sent == 3 and f"RAX_HOST_OK 12.2 {backend}" in body,
             f"{host} {backend}: Ghidra host check failed\n{body[-2000:]}",
         )
         print(host, backend, "Ghidra 12.2, ZIP loaded, Listing navigation verified")

@@ -22,6 +22,10 @@ public final class RunGuard {
         return stopped(live) || elapsed>=5_000_000_000L;
     }
 
+    public boolean resumeGuest(int remaining,String state,boolean live,long elapsed) {
+        return remaining>0 && "Paused".equals(state) && !stopped(live,elapsed);
+    }
+
     public boolean current(boolean owner,long revision) {
         return owner && target.revision()==revision;
     }

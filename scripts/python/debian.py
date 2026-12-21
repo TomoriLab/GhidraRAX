@@ -58,7 +58,11 @@ def container(archive):
             file = Path("scripts/python") / (name + ".py")
             (work / file).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / file, work / file)
-        for file in ("ci/toolchains.toml", "scripts/sh/test-debian.sh"):
+        for file in (
+            "ci/toolchains.toml",
+            "scripts/sh/test-debian.sh",
+            "tests/fixtures/process/aarch64-hello.hex",
+        ):
             (work / file).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / file, work / file)
         classes = Path("extension/build/classes/java/test")

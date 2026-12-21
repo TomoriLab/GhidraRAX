@@ -105,6 +105,29 @@ class CoreTests(unittest.TestCase):
             cfg["java"]["tests"]["ghidrarax.infrastructure.guest.InstructionTest"],
         )
 
+    def test_process_gate_requires_both_guests_and_the_fixed_fixture(self):
+        self.assertEqual(
+            policy.detect([Path("crates/rax-core/src/domain/process/elf.rs")]).name, "7"
+        )
+        cfg = toml(ROOT / "ci/stage.toml")
+        self.assertEqual(policy.expected_counts(cfg)["semantic-checks"]["qemu"], 18)
+        from scripts.python import linux_reference as reference
+        from scripts.python.process_cases import elf
+
+        for arch in ("aarch64", "x86_64"):
+            for example in ("hello", "echo", "badfd"):
+                fixture = elf(arch, example)
+                reference.validate(arch, example, fixture)
+                with self.assertRaises(CheckError):
+                    reference.validate(arch, example, fixture[:-1] + b"X")
+        for architecture, case in [("mips", "hello"), ("x86_64", "other")]:
+            with self.assertRaises(ValueError):
+                elf(architecture, case)
+        self.assertEqual(
+            reference.returns(b"1 write(1,0x0,4) = 4\n2 write(42,0x0,4) = -1 errno=9 (Bad)"),
+            [4, -9],
+        )
+
     def test_cargo_source_inventory(self):
         cfg = toml(ROOT / "ci/stage.toml")
         paths = [Path(p) for p in cfg["required_files"] + cfg["required_tests"]]

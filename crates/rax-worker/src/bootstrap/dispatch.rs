@@ -1,3 +1,4 @@
+use crate::infrastructure::process::view as linux;
 use crate::infrastructure::session::{bridge as dto, journal::Journal};
 use rax_application::{Batch, BatchKey, Outcome, Rejection, Service};
 use rax_protocol::{Hex, Packet, StepId, Target, View};
@@ -6,6 +7,8 @@ pub struct Connection {
     session: Service,
     target: Target,
     pinned: Option<StepId>,
+    files: rax_application::Staging,
+    guest: Option<rax_application::GuestRun>,
 }
 
 impl Connection {
@@ -15,10 +18,15 @@ impl Connection {
             target,
             session,
             pinned: None,
+            files: Default::default(),
+            guest: None,
         })
     }
 
     pub fn snapshot(&self, inspector: bool) -> Packet {
+        if let Some(guest) = &self.guest {
+            return linux::view(&self.target, guest, self.pinned.filter(|_| inspector));
+        }
         let current = self.session.status();
         // Swing must never confuse a pinned historic row with the active guest state.
         let cursor = self.pinned.filter(|_| inspector);
@@ -72,6 +80,7 @@ impl Connection {
             .collect();
         Packet::Snapshot {
             view: View {
+                process: None,
                 target: self.target.clone(),
                 run: current.run,
                 state: format!("{:?}", current.state),
@@ -86,9 +95,55 @@ impl Connection {
         }
     }
 
+    fn require_new(&self, session: u64, run: u64) -> Outcome<()> {
+        let status = self.session.status();
+        if (session, run, 0) != (self.target.session, status.run, status.version) {
+            return Err(Rejection::Stale);
+        }
+        Ok(())
+    }
+
     fn handle(&mut self, packet: Packet, inspector: bool) -> Outcome<Packet> {
         use Packet::*;
+        if let Some(guest) = &mut self.guest {
+            return linux::control(guest, &self.target, &mut self.pinned, packet, inspector);
+        }
         match packet {
+            FilePart {
+                session,
+                run,
+                path,
+                digest,
+                size,
+                offset,
+                bytes,
+            } => {
+                self.require_new(session, run)?;
+                self.files
+                    .upload(path, digest, size, offset, &linux::decode(&bytes)?)?;
+                return Result::Ok(Ok);
+            }
+            Boot {
+                session,
+                run,
+                program,
+                arguments,
+                environment,
+                stdin,
+                limit,
+                seed,
+            } => {
+                self.require_new(session, run)?;
+                let options = rax_application::Options {
+                    program,
+                    arguments,
+                    environment,
+                    limit,
+                    seed: seed.0,
+                    stdin: linux::decode(&stdin)?,
+                };
+                self.guest = Some(self.files.boot(self.session.target(), run, options)?);
+            }
             Explore { query } => {
                 let report = self.session.paths(dto::paths(*query))?;
                 let claims = report

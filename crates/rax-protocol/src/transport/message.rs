@@ -113,6 +113,8 @@ pub struct Note {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct View {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process: Option<Box<crate::ProcessInfo>>,
     pub notes: Vec<Note>,
     pub target: Target,
     pub run: u64,
@@ -128,6 +130,29 @@ pub struct View {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Packet {
+    FilePart {
+        session: u64,
+        run: u64,
+        path: String,
+        digest: String,
+        size: usize,
+        offset: usize,
+        bytes: String,
+    },
+    Boot {
+        session: u64,
+        run: u64,
+        program: String,
+        arguments: Vec<String>,
+        environment: Vec<String>,
+        seed: Hex,
+        limit: u64,
+        stdin: String,
+    },
+    Advance {
+        key: Key,
+        limit: u32,
+    },
     Explore {
         query: Box<crate::PathQuery>,
     },

@@ -6,6 +6,9 @@ import static ghidrarax.infrastructure.ipc.Messages.*;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import ghidrarax.application.execution.Session;
+import ghidrarax.application.process.GuestOptions;
+import ghidrarax.application.process.ProcessReport;
+import java.util.HexFormat;
 import ghidrarax.application.execution.NativePort;
 import ghidrarax.application.execution.InstrumentedGuest.Effects;
 import java.io.DataInputStream;
@@ -131,6 +134,43 @@ public final class WorkerClient implements NativePort {
             Target target, Snapshot snapshot, String symbol,long first,int count) throws IOException {
         var request=PathCodec.request(program,target,snapshot,symbol,first,count);
         return PathCodec.read(exchange(request,"paths"));
+    }
+
+    private JsonObject scoped(String op) {
+        var request=packet(op);
+        request.addProperty("session",session);
+        request.addProperty("run",run);
+        return request;
+    }
+
+    public void upload(String path,byte[] bytes) throws IOException,java.security.GeneralSecurityException {
+        var digest=HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        for (int start=0;start<bytes.length;start+=131072) {
+            var data=scoped("file_part");
+            data.addProperty("path",path);
+            data.addProperty("digest",digest);
+            data.addProperty("size",bytes.length);
+            data.addProperty("offset",start);
+            data.addProperty("bytes",HexFormat.of().formatHex(bytes,start,Math.min(bytes.length,start+131072)));
+            exchange(data,"ok");
+        }
+    }
+
+    public ProcessReport boot(String entry,GuestOptions settings) throws IOException {
+        var message=scoped("boot");
+        message.addProperty("program",entry);
+        message.add("arguments",Frames.JSON.toJsonTree(settings.arguments().lines().toList()));
+        message.add("environment",Frames.JSON.toJsonTree(settings.environment().lines().toList()));
+        message.addProperty("stdin",HexFormat.of().formatHex(settings.input().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        message.addProperty("limit",128L<<20);
+        message.addProperty("seed",hex(settings.seed()));
+        return new ProcessCodec(exchange(message,"snapshot")).report();
+    }
+
+    public ProcessReport advance(int limit) throws IOException {
+        var requestMessage=keyed("advance",++request);
+        requestMessage.addProperty("limit",limit);
+        return new ProcessCodec(exchange(requestMessage,"snapshot")).report();
     }
 
     public String memory() throws IOException {

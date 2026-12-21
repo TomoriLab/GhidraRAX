@@ -154,6 +154,90 @@ fn values(cells: &[rax_protocol::Cell]) -> String {
         .join("    ")
 }
 
+fn guest_text(encoded: &str) -> String {
+    let bytes = encoded
+        .as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .take(128)
+        .filter_map(|pair| {
+            std::str::from_utf8(pair)
+                .ok()
+                .and_then(|s| u8::from_str_radix(s, 16).ok())
+        })
+        .collect::<Vec<_>>();
+    String::from_utf8_lossy(&bytes).escape_debug().to_string()
+}
+
+fn guest_rows(info: &rax_protocol::ProcessInfo, selected: u64) -> Vec<(u32, String)> {
+    let mut rows = vec![];
+    if let Some(call) = info.calls.iter().find(|c| c.sequence == selected) {
+        let result = call
+            .result
+            .map_or_else(|| "no return".into(), |n| n.to_string());
+        let args = call
+            .arguments
+            .iter()
+            .map(|v| format!("{:#x}", v.0))
+            .collect::<Vec<_>>();
+        rows.push((
+            BLUE,
+            format!(
+                "T{}  #{}   {} [{}] ({}) → {result}",
+                call.tid,
+                selected,
+                call.name,
+                call.number,
+                args.join(", ")
+            ),
+        ));
+        rows.push((
+            DIM,
+            format!(
+                "Signal mask {}   pending {}",
+                hex(call.mask),
+                hex(call.pending)
+            ),
+        ));
+    }
+    rows.push((
+        GREEN,
+        format!(
+            "stdout  {} B   {}",
+            info.stdout_len,
+            guest_text(&info.stdout)
+        ),
+    ));
+    rows.push((
+        ORANGE,
+        format!(
+            "stderr  {} B   {}",
+            info.stderr_len,
+            guest_text(&info.stderr)
+        ),
+    ));
+    if let Some((pc, service)) = info.fault {
+        rows.push((
+            ORANGE,
+            format!("Stopped at {}   syscall {:?}", hex(pc), service),
+        ));
+    }
+    for module in &info.modules {
+        rows.push((
+            PURPLE,
+            format!(
+                "{}   base {}   entry {}",
+                module.path,
+                hex(module.base),
+                hex(module.entry)
+            ),
+        ));
+        rows.push((DIM, format!("SHA-256 {}", module.digest)));
+    }
+    rows
+}
+
 impl Render for History {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = &self.view;
@@ -339,6 +423,19 @@ impl Render for History {
                 )
                 .flex_1(),
             )
+            .children(view.process.iter().map(|guest| {
+                div()
+                    .id("process")
+                    .h(px(116.))
+                    .overflow_y_scroll()
+                    .px_4()
+                    .py_2()
+                    .children(
+                        guest_rows(guest, selected)
+                            .into_iter()
+                            .map(|(color, line)| div().text_color(rgb(color)).child(line)),
+                    )
+            }))
             .child(detail)
             .child(
                 div()

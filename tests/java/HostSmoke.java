@@ -164,6 +164,104 @@ public final class HostSmoke {
         }
     }
 
+    private static void checkProcesses(Tool tool,ProgramDB program,Address address,String backend) throws Exception {
+        var panel=edt(()->tool.getComponentProvider("GhidraRAX").getComponent());
+        click(panel,"guestRun");
+        await(panel,"processState","Select Emulate");
+        action(tool,program,address,"Emulate Linux Process");
+        await(panel,"processState","guest.elf");
+        click(panel,"guestRun");
+        await(panel,"processState","Load");
+        click(panel,"guestSwitch");
+        edit(panel,"guestFiles","77 /app");
+        click(panel,"guestLoad");
+        await(panel,"processState","file index");
+        for (int index:List.of(3,0)) {
+            edt(()->{
+                ((javax.swing.JTextArea)find(panel,"guestFiles")).setText(index+" /app");
+                ((AbstractButton)find(panel,"guestLoad")).doClick(0);
+                ((AbstractButton)find(panel,"guestClose")).doClick(0);
+                return true;
+            });
+        }
+        for (int index:List.of(4,5)) {
+            edit(panel,"guestFiles",index+" /app");
+            click(panel,"guestLoad");
+            await(panel,"processState","Ready");
+            click(panel,"guestRun");
+            await(panel,"processState",index==4?"Unsupported":"303 steps");
+            if (index==4 && !edt(()->((javax.swing.JTextArea)find(panel,"guestReport")).getText())
+                    .contains("Stopped at")) {
+                throw new AssertionError("Missing syscall fault evidence");
+            }
+            click(panel,"guestClose");
+            await(panel,"processState","Closed");
+        }
+        edit(panel,"guestFiles","3 /bad");
+        click(panel,"guestLoad");
+        await(panel,"processState","Load failed");
+        edit(panel,"guestFiles","0 /app");
+        edit(panel,"guestInput","sample");
+        click(panel,"guestLoad");
+        await(panel,"processState","Ready");
+        click(panel,"guestGoto");
+        click(panel,"guestCancel");
+        click(panel,"guestStep");
+        await(panel,"processState","1 steps");
+        click(panel,"guestRun");
+        await(panel,"processState","Exited(7)");
+        String info=edt(()->((javax.swing.JTextArea)find(panel,"guestReport")).getText());
+        for (var part:List.of("RAX","write","0x400114","/app","48f6be79","exit","0x7")) {
+            if (!info.contains(part)) {
+                throw new AssertionError("Guest output missing "+part+" in "+info);
+            }
+        }
+        click(panel,"guestGoto");
+        if (edt(()->tool.address)==null || tool.address.getOffset()!=0x400114) {
+            throw new AssertionError("System call did not navigate to guest code "+tool.address);
+        }
+        tool.address=null;
+        click(panel,"guestInspect");
+        await(panel,"processState","Inspector "+backend);
+        System.out.println("RAX_PROCESS "+backend);
+        System.out.flush();
+        long timeout=System.nanoTime()+10_000_000_000L;
+        while (tool.address==null && System.nanoTime()<timeout) {
+            Thread.sleep(20);
+        }
+        if (tool.address==null || tool.address.getOffset()!=0x400120) {
+            throw new AssertionError("Inspector missed the exit syscall "+tool.address);
+        }
+        tool.address=null;
+        click(panel,"guestRun");
+        await(panel,"processState","Stopped");
+        click(panel,"guestClose");
+        await(panel,"processState","Closed");
+        for (int index=1;index<=4;index++) {
+            edit(panel,"guestFiles",(index%3)+" /app");
+            click(panel,"guestLoad");
+            await(panel,"processState","Ready");
+            click(panel,"guestRun");
+            await(panel,"processState","Exited(7)");
+            if (index==1) {
+                click(panel,"guestGoto");
+                await(panel,"processState","outside");
+            }
+            if (index==2) {
+                click(panel,"guestGoto");
+                await(panel,"processState","differ");
+            }
+        }
+        click(panel,"guestLoad");
+        await(panel,"processState","Four processes");
+        edt(()->{
+            ((javax.swing.JComboBox<?>)find(panel,"guestSessions")).setSelectedIndex(2);
+            return true;
+        });
+        click(panel,"guestSwitch");
+        await(panel,"processState","Exited(7)");
+    }
+
     private static void checkPaths(Tool tool,ProgramDB program,Address address) throws Exception {
         action(tool,program,address,"Emulate Selection");
         var panel=edt(()->tool.getComponentProvider("GhidraRAX").getComponent());
@@ -282,6 +380,39 @@ public final class HostSmoke {
                 throw new AssertionError("Synthetic function disassembly failed");
             }
             program.getMemory().setBytes(address.add(64),java.util.HexFormat.of().parseHex("40000034"));
+            var sourceFile=Path.of(System.getProperty("rax.root"),"tests/fixtures/process/aarch64-hello.hex");
+            var binary=java.util.HexFormat.of().parseHex(Files.readString(sourceFile).replace("\n",""));
+            var code=address.getAddressSpace().getAddress(0x400000);
+            program.getMemory().createInitializedBlock("guest",code,binary.length,(byte)0,TaskMonitor.DUMMY,false);
+            program.getMemory().setBytes(code,binary);
+            program.getMemory().createFileBytes("guest.elf",0,binary.length,new java.io.ByteArrayInputStream(binary),TaskMonitor.DUMMY);
+            for (int i=1;i<=5;i++) {
+                byte[] extra=binary.clone();
+                if (i==1) {
+                    extra[26]=0x45;
+                    extra[82]=0x45;
+                } else if (i==2) {
+                    System.arraycopy(extra,256,extra,260,36);
+                    System.arraycopy(java.util.HexFormat.of().parseHex("1f2003d5"),0,extra,256,4);
+                    extra[96]+=4;
+                    extra[104]+=4;
+                } else if (i==3) {
+                    extra[0]=0;
+                } else if (i==4) {
+                    System.arraycopy(java.util.HexFormat.of().parseHex("e8ff8fd2010000d4"),0,extra,256,8);
+                } else {
+                    extra=java.util.Arrays.copyOf(binary,256+303*4);
+                    var bytes=java.nio.ByteBuffer.wrap(extra).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                    bytes.putLong(96,extra.length);
+                    bytes.putLong(104,extra.length);
+                    for (int n=0;n<300;n++) {
+                        bytes.putInt(256+n*4,0xd503201f);
+                    }
+                    System.arraycopy(binary,256+6*4,extra,256+300*4,12);
+                }
+                program.getMemory().createFileBytes("guest"+i+".elf",0,extra.length,
+                    new java.io.ByteArrayInputStream(extra),TaskMonitor.DUMMY);
+            }
             var demo=program.getFunctionManager().createFunction("Demo",address,body,
                 ghidra.program.model.symbol.SourceType.USER_DEFINED);
             demo.setCallingConvention(program.getCompilerSpec().getDefaultCallingConvention().getName());
@@ -304,6 +435,7 @@ public final class HostSmoke {
             });
             checkEdits(tool,program,address);
             long revision=program.getModificationNumber();
+            checkProcesses(tool,program,address,backend);
             checkPaths(tool,program,address.add(64));
             checkSessions(tool,program,address);
             Container panel=edt(() -> {
@@ -442,6 +574,10 @@ public final class HostSmoke {
             } finally {
                 program.endTransaction(edit,true);
             }
+            click(panel,"guestGoto");
+            await(panel,"processState","no longer belongs");
+            click(panel,"guestStep");
+            await(panel,"processState","Program changed");
             click(panel,"step");
             await(panel,"status","Program changed");
             System.out.println("RAX_STALE " + backend);

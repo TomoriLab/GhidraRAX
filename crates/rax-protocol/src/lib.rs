@@ -5,6 +5,9 @@ mod transport {
     pub mod frame;
     pub mod message;
     pub mod path;
+    pub mod process;
     pub mod value;
 }
-pub use transport::{build::*, configuration::*, frame::*, message::*, path::*, value::*};
+pub use transport::{
+    build::*, configuration::*, frame::*, message::*, path::*, process::*, value::*,
+};

@@ -63,6 +63,8 @@ def install(key):
             require(sha256(tmp) == PACKAGES[key]["sha256"], f"checksum mismatch for {key}")
             tmp.replace(path)
     checked(key)
+    if key == "qemu_user":
+        run(["dpkg-deb", "--extract", path, TOOLS / "qemu"])
     if key == "ghidra":
         run(["unzip", "-q", "-o", path, "-d", TOOLS], timeout=480)
     if key == "jdk":
@@ -88,6 +90,8 @@ def setup(group):
     def needs(*jobs):
         return group == "all" or group in jobs
 
+    if needs("semantic-checks"):
+        install("qemu_user")
     if needs("license-check"):
         from .licenses import check_sources
 

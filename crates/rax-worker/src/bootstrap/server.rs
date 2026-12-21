@@ -75,6 +75,9 @@ pub fn serve(output: &mut dyn Write) -> io::Result<()> {
                     refresh = matches!(
                         other,
                         Packet::Open { .. }
+                            | Packet::Boot { .. }
+                            | Packet::Advance { .. }
+                            | Packet::Prepare { .. }
                             | Packet::Save { .. }
                             | Packet::End { .. }
                             | Packet::Invalidate

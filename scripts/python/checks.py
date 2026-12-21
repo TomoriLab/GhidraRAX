@@ -16,6 +16,7 @@ from . import (
     integration,
     licenses,
     lint,
+    linux_reference,
     policy,
     process_checks,
     product,
@@ -149,6 +150,7 @@ def verify(name):
             "semantics": suite("semantics"),
             **product.cargo_tests(semantic=True),
             "analysis": analysis.verify(),
+            "qemu": linux_reference.verify(),
         }
     if name == "lint":
         return lint.check()
@@ -160,6 +162,10 @@ def verify(name):
         return {
             **process_checks.check(folder),
             "branches": integration.branches(folder),
+            **{
+                f"linux-{backend}": linux_reference.display(folder, backend)
+                for backend in ("X11", "Wayland")
+            },
             **{backend: integration.desktop(folder, backend) for backend in ("X11", "Wayland")},
         }
     if name == "rust-tests":

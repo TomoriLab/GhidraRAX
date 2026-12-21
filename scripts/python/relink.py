@@ -64,7 +64,8 @@ def collect(work, identity):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, target)
     shutil.copytree(ROOT / "licenses", work / "licenses")
-    shutil.copytree(ROOT / "tests/fixtures/x86", work / "tests/fixtures/x86")
+    for dataset in ("x86", "process"):
+        shutil.copytree(ROOT / "tests/fixtures" / dataset, work / "tests/fixtures" / dataset)
     pristine = work / "original"
     pristine.mkdir()
     for file in ("Cargo.toml", "Cargo.lock", ".cargo/config.toml"):

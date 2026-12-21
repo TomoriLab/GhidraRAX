@@ -2,7 +2,10 @@
 //!
 //! No guest memory, decoder, persistence, or user interface is owned here.
 
+pub use domain::process;
+
 mod domain {
+    pub mod process;
     pub mod execution {
         pub mod memory;
         pub mod session;

@@ -6,6 +6,17 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 public final class GuardTest {
+    @Test public void virtualProcessStopsBetweenChunks() {
+        guard.start();
+        assertTrue(guard.resumeGuest(1,"Paused",true,0));
+        assertFalse(guard.resumeGuest(0,"Paused",true,0));
+        assertFalse(guard.resumeGuest(1,"Exited(7)",true,0));
+        assertFalse(guard.resumeGuest(1,"Paused",false,0));
+        assertFalse(guard.resumeGuest(1,"Paused",true,5_000_000_000L));
+        guard.cancel();
+        assertFalse(guard.resumeGuest(1,"Paused",true,0));
+    }
+
     @Test public void comparisonHonorsCancellationAndOneSharedDeadline() {
         guard.start();
         assertFalse(guard.stopped(true,4_999_999_999L));

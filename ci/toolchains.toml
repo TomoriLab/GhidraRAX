@@ -48,6 +48,14 @@ host = "linux-x86_64"
 architectures = ["x86:LE:64:default", "AARCH64:LE:64:v8A"]
 abi = ["System V AMD64", "AAPCS64"]
 
+[tools.qemu_user]
+url = "https://deb.debian.org/debian/pool/main/q/qemu/qemu-user_11.1.4+ds-1_amd64.deb"
+sha256 = "090447abceee6930b8ecafd9abba24ac7ed41ffcde13570935e6cb08371a1747"
+
+[reference.qemu_bins]
+aarch64 = "df346b13a48b9e5026906b8dbd3597505b670572d2c2c7a2817bc2cf302b4bae"
+x86_64 = "a96f634601a235faa9cc1135a208b14ade6b0563ce2b293e0ac25845c4d97847"
+
 # The same extension bytes must load under each required host profile.
 [hosts.official]
 ghidra = "12.2"

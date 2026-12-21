@@ -4,6 +4,9 @@ pub mod bootstrap {
     pub mod server;
 }
 pub mod infrastructure {
+    pub mod process {
+        pub mod view;
+    }
     pub mod session {
         pub mod bridge;
         pub mod journal;
