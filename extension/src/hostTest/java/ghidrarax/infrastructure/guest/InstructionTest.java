@@ -16,6 +16,11 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import ghidrarax.application.cpu.CpuImage;
+import ghidrarax.application.edit.Review;
+import ghidrarax.application.edit.Review.Field;
+import ghidrarax.application.edit.Review.Status;
+import ghidrarax.infrastructure.edit.ProgramEditor;
+import java.util.Map;
 import java.nio.file.Path;
 import java.util.HexFormat;
 import java.util.List;
@@ -31,7 +36,9 @@ public final class InstructionTest {
 
     @BeforeAll public static void init() throws Exception {
         var layout = new GhidraApplicationLayout(new File(System.getProperty("rax.ghidra")));
-        Application.initializeApplication(layout,new HeadlessGhidraApplicationConfiguration());
+        if (!Application.isInitialized()) {
+            Application.initializeApplication(layout,new HeadlessGhidraApplicationConfiguration());
+        }
         Process process=new ProcessBuilder(BINARY.toString(),"--build-info").start();
         metadata=new String(process.getInputStream().readAllBytes(),StandardCharsets.UTF_8);
         assertEquals(0,process.waitFor());
@@ -676,6 +683,70 @@ public final class InstructionTest {
                 assertEquals(PC+4,snapshot.pc());
             });
         }
+    }
+
+    private static Review approved(ProgramEditor editor,Map<Field,String> replacements) {
+        var before=editor.read();
+        var plan=new Review(before,replacements);
+        assertTrue(plan.approve(before,replacements,plan.diff().keySet(),plan.diff().keySet()));
+        return plan;
+    }
+
+    @Test public void anApprovedBundleCommitsOnceAndPreservesForeignTransactions() throws Exception {
+        check(X86,"31c0c3",List.of(),(program,target,guest,worker)->{
+            var address=program.getAddressFactory().getDefaultAddressSpace().getAddress(PC);
+            var body=new ghidra.program.model.address.AddressSet(address,address.add(2));
+            int tx=program.startTransaction("fixture");
+            try {
+                assertTrue(new ghidra.app.cmd.disassemble.DisassembleCommand(address,body,true)
+                    .applyTo(program,TaskMonitor.DUMMY));
+                program.getFunctionManager().createFunction("original",address,body,
+                    ghidra.program.model.symbol.SourceType.USER_DEFINED);
+            } finally {
+                program.endTransaction(tx,true);
+            }
+            program.clearUndo();
+            var editor=new ProgramEditor(program,address,()->"instance",null);
+            var original=editor.read();
+            var edits=Map.of(Field.NAME,"renamed",Field.COMMENT,"verified",Field.RETURN_TYPE,"int");
+            var events=new java.util.concurrent.atomic.AtomicInteger();
+            var plan=approved(editor,edits);
+            assertEquals(Status.APPLIED,editor.apply(plan,events::incrementAndGet),"standalone commit");
+            assertEquals(1,events.get());
+            var after=editor.read();
+            assertEquals("renamed",after.name());
+            assertEquals("verified",after.comment());
+            assertEquals("int",after.type());
+            assertEquals(1,program.getUndoStackDepth());
+            assertNotEquals(Status.APPLIED,editor.apply(plan,events::incrementAndGet));
+            assertEquals(1,events.get());
+            program.undo();
+            var undone=editor.read();
+            assertEquals(original.name(),undone.name());
+            assertEquals(original.type(),undone.type());
+            assertEquals(original.comment(),undone.comment());
+            assertFalse(program.canUndo());
+            var stale=approved(editor,edits);
+            int outside=program.startTransaction("other author");
+            try {
+                program.getFunctionManager().getFunctionAt(address).setComment("external");
+                assertEquals(Status.BUSY,editor.apply(stale,events::incrementAndGet));
+                assertEquals("other author",program.getCurrentTransactionInfo().getDescription());
+            } finally {
+                assertTrue(program.endTransaction(outside,true));
+            }
+            assertEquals(Status.STALE,editor.apply(stale,events::incrementAndGet));
+            assertEquals("external",editor.read().comment());
+            var invalid=approved(editor,Map.of(Field.NAME,"temporary",Field.COMMENT,"temp",Field.RETURN_TYPE,"xyz???"));
+            assertEquals(Status.ROLLED_BACK,editor.apply(invalid,events::incrementAndGet));
+            assertEquals("external",editor.read().comment());
+            assertEquals("original",editor.read().name());
+            var rejected=approved(editor,edits);
+            rejected.reject();
+            assertEquals(Status.REJECTED,editor.apply(rejected,events::incrementAndGet));
+            assertEquals(1,events.get());
+            assertNull(program.getCurrentTransactionInfo());
+        });
     }
 
     @Test public void automaticTrialsCannotMoveTheManualExecution() throws Exception {

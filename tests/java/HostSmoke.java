@@ -108,6 +108,62 @@ public final class HostSmoke {
         });
     }
 
+    private static String edit(Container panel,String name,String text) throws Exception {
+        return edt(()->{
+            var editor=(javax.swing.text.JTextComponent)find(panel,name);
+            String previous=editor.getText();
+            editor.setText(text);
+            return previous;
+        });
+    }
+
+    private static void checkEdits(Tool tool,ProgramDB program,Address address) throws Exception {
+        program.clearUndo();
+        action(tool,program,address.add(36),"Review Function Changes");
+        var panel=edt(()->tool.getComponentProvider("GhidraRAX").getComponent());
+        await(panel,"reviewStatus","Select a function");
+        action(tool,program,address,"Review Function Changes");
+        await(panel,"reviewStatus","Review");
+        var label=edit(panel,"proposalNAME","After");
+        if (!label.equals("Demo")) {
+            throw new AssertionError("Wrong baseline "+label);
+        }
+        edit(panel,"proposalRETURN_TYPE","int");
+        edit(panel,"proposalCOMMENT","evidence checked");
+        click(panel,"preview");
+        await(panel,"reviewStatus","3 changes");
+        click(panel,"approve");
+        await(panel,"reviewStatus","Choose");
+        if (program.canUndo()) {
+            throw new AssertionError("Unselected proposal changed the Program");
+        }
+        click(panel,"preview");
+        click(panel,"selectNAME");
+        click(panel,"reject");
+        await(panel,"reviewStatus","Rejected");
+        if (program.canUndo()) {
+            throw new AssertionError("Rejected review changed the Program");
+        }
+        click(panel,"preview");
+        for (String name:List.of("NAME","RETURN_TYPE","COMMENT")) {
+            click(panel,"select"+name);
+            click(panel,"ack"+name);
+        }
+        click(panel,"approve");
+        await(panel,"reviewStatus","APPLIED");
+        var function=program.getFunctionManager().getFunctionAt(address);
+        if (!function.getName().equals("After") || !function.getReturnType().getDisplayName().equals("int")
+                || !"evidence checked".equals(function.getComment()) || program.getUndoStackDepth()!=1) {
+            throw new AssertionError("Review did not commit one bundle");
+        }
+        await(panel,"functionTitle","After");
+        program.undo();
+        function=program.getFunctionManager().getFunctionAt(address);
+        if (!"Demo".equals(function.getName()) || function.getComment()!=null || program.canUndo()) {
+            throw new AssertionError("Undo did not restore the approved bundle");
+        }
+    }
+
     private static void checkSessions(Tool tool,ProgramDB program,Address address) throws Exception {
         action(tool,program,address.add(48),"Emulate Function");
         var panel=edt(()->tool.getComponentProvider("GhidraRAX").getComponent());
@@ -201,7 +257,6 @@ public final class HostSmoke {
         } finally {
             program.endTransaction(tx,true);
         }
-        long revision=program.getModificationNumber();
         var tool=edt(Tool::new);
         URL jar=module.resolve("lib/GhidraRAX.jar").toUri().toURL();
         try (var loader=new URLClassLoader(new URL[]{jar},HostSmoke.class.getClassLoader())) {
@@ -216,6 +271,8 @@ public final class HostSmoke {
                     throw new AssertionError(e);
                 }
             });
+            checkEdits(tool,program,address);
+            long revision=program.getModificationNumber();
             checkSessions(tool,program,address);
             Container panel=edt(() -> {
                 DockingActionIf action=tool.getAllActions().stream()
@@ -325,6 +382,9 @@ public final class HostSmoke {
                 throw new AssertionError("Explicit Listing navigation failed " + tool.address);
             }
             tool.address=null;
+            click(panel,"reviewStep");
+            await(panel,"reviewStatus","OBSERVED");
+            click(panel,"reject");
             click(panel,"inspect");
             await(panel,"status","Inspector " + backend);
             System.out.println("RAX_FRAME " + backend);

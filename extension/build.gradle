@@ -117,6 +117,7 @@ tasks.register('ghidraTest',JavaExec) {
     doFirst { profile.mkdirs(); results.mkdirs() }
     args 'execute','--disable-ansi-colors','--details=summary',
          '--select-class=ghidrarax.infrastructure.guest.InstructionTest',
+         '--select-class=ghidrarax.infrastructure.edit.EditorTest',
          '--reports-dir=' + results.absolutePath
 }
 check.dependsOn ghidraTest

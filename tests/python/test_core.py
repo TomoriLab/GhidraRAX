@@ -85,6 +85,15 @@ class CoreTests(unittest.TestCase):
             cfg["java"]["tests"]["ghidrarax.infrastructure.guest.InstructionTest"],
         )
 
+    def test_reviewer_activation_requires_the_real_transaction_tests(self):
+        cfg = toml(ROOT / "ci/stage.toml")
+        gate = Path("extension/src/main/java/ghidrarax/infrastructure/edit/ProgramEditor.java")
+        self.assertEqual(policy.detect([gate]).name, "5")
+        self.assertIn(
+            "concurrentEditorCannotJoinBetweenReadbackAndCommit",
+            cfg["java"]["tests"]["ghidrarax.infrastructure.edit.EditorTest"],
+        )
+
     def test_cargo_source_inventory(self):
         cfg = toml(ROOT / "ci/stage.toml")
         paths = [Path(p) for p in cfg["required_files"] + cfg["required_tests"]]

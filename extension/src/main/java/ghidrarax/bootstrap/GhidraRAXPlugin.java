@@ -4,6 +4,9 @@ import docking.WindowPosition;
 import ghidrarax.infrastructure.guest.Scope;
 import ghidrarax.presentation.cpu.CpuPanel;
 import ghidrarax.application.cpu.Checkpoints;
+import ghidrarax.application.edit.Review;
+import ghidrarax.infrastructure.edit.ProgramEditor;
+import ghidrarax.presentation.edit.ChangePanel;
 import ghidrarax.application.cpu.CpuImage;
 import ghidrarax.application.cpu.Setup;
 import ghidrarax.application.cpu.Watches;
@@ -63,6 +66,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         Thread.ofVirtual().name("GhidraRAX host").factory());
     private final JTabbedPane tabs = new JTabbedPane();
     private final FunctionPanel function = new FunctionPanel();
+    private final ChangePanel changes=new ChangePanel();
     private final CpuPanel cpu=new CpuPanel(this::dispatch);
     private final List<docking.action.DockingAction> actions=new ArrayList<>();
     private final LinkedHashMap<Long,Binding> sessions=new LinkedHashMap<>();
@@ -80,6 +84,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         tabs.addTab("Execution",panel);
         tabs.addTab("Function",function);
         tabs.addTab("CPU",cpu);
+        tabs.addTab("Changes",changes);
         provider = new ComponentProviderAdapter(tool,"GhidraRAX",getName()) {
             {
                 setDefaultWindowPosition(WindowPosition.BOTTOM);
@@ -90,6 +95,8 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         selectionAction("Emulate Selection",false);
         selectionAction("Run Selection Once",true);
         locationAction("Analyze Function",this::inspectFunction);
+        locationAction("Review Function Changes",context->review(
+            context.getProgram(),context.getAddress(),null));
         locationAction("Emulate Function",context->launch(context,
             ()->Scope.function(context.getProgram(),context.getAddress())));
         locationAction("Emulate Basic Block",context->launch(context,
@@ -186,6 +193,12 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
             panel.clear();
         } else if (command.equals("closeCpu")) {
             closeSession(selected);
+        } else if (command.equals("reviewStep")) {
+            var location=panel.selected(selected.target);
+            var address=selected.program.getAddressFactory().getAddressSpace(location.space())
+                .getAddress(location.pc());
+            review(selected.program,address,()->Review.observed(selected.target,selected.last,
+                location,selected.current()));
         } else if (command.equals("listing")) {
             selected.navigate(panel.selected(selected.target));
         } else if (command.equals("cancel")) {
@@ -207,7 +220,23 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         }
     }
 
+    private void review(Program program,ghidra.program.model.address.Address cursor,Supplier<Review.Source> source) {
+        provider.setVisible(true);
+        tabs.setSelectedComponent(changes);
+        var editor=new ProgramEditor(program,cursor,()->instance,source);
+        changes.open(editor::read,plan->editor.apply(plan,()->{
+            invalidateRuns();
+            analyze(program,cursor,false);
+        }));
+    }
+
     private void detach() {
+        invalidateRuns();
+        changes.clear("Program closed or changed.");
+        instance=UUID.randomUUID().toString();
+    }
+
+    private void invalidateRuns() {
         query.cancel();
         jobs.reset();
         followed=null;
@@ -220,7 +249,6 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         sessions.clear();
         cpu.clear();
         panel.clear();
-        instance=UUID.randomUUID().toString();
     }
 
     private static WorkerClient connect(Consumer<? super Location> listing,Consumer<? super String> presented)

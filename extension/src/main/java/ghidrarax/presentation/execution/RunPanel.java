@@ -36,6 +36,7 @@ public final class RunPanel extends JPanel {
     private final Steps rows = new Steps();
     private final JTable table = new JTable(rows);
     private final JButton origin = new JButton("Source step");
+    private final JButton reviewStep = new JButton("Review step");
     private final JButton listing = new JButton("Go to Listing");
     private transient int sourceRow = -1;
     private transient long run;
@@ -79,7 +80,10 @@ public final class RunPanel extends JPanel {
         origin.addActionListener(event -> select(sourceRow));
         listing.setName("listing");
         listing.addActionListener(event -> commands.accept("listing"));
+        reviewStep.setName("reviewStep");
+        reviewStep.addActionListener(event -> commands.accept("reviewStep"));
         review.add(origin);
+        review.add(reviewStep);
         review.add(listing);
         review.add(changed);
         summary.add(review, BorderLayout.EAST);
@@ -148,6 +152,7 @@ public final class RunPanel extends JPanel {
 
     private void resetReview() {
         listing.setEnabled(false);
+        reviewStep.setEnabled(false);
         origin.setText("Source step");
         origin.setEnabled(false);
         sourceRow=-1;
@@ -161,6 +166,7 @@ public final class RunPanel extends JPanel {
             return;
         }
         listing.setEnabled(true);
+        reviewStep.setEnabled(true);
         Step step = rows.steps.get(index);
         StringBuilder content = new StringBuilder(step.change().rule()).append("   ")
             .append(step.change().route()).append('\n');

@@ -1,4 +1,4 @@
-ci_gate_stage = "4"
+ci_gate_stage = "5"
 modules = ["rax-core", "rax-analysis", "rax-application", "rax-protocol", "rax-worker", "rax-ui", "extension"]
 languages = ["rust", "java"]
 required_jobs = ["preflight", "architecture", "license-check", "lint", "verification-tests", "semantic-checks", "rust-tests", "java-tests", "integration", "coverage", "package-smoke", "quality-gate"]
@@ -92,6 +92,8 @@ required_files = [
     "extension/src/main/java/ghidrarax/application/cpu/CpuImage.java",
     "extension/src/main/java/ghidrarax/application/cpu/Setup.java",
     "extension/src/main/java/ghidrarax/application/cpu/Watches.java",
+    "extension/src/main/java/ghidrarax/application/edit/ApplyReview.java",
+    "extension/src/main/java/ghidrarax/application/edit/Review.java",
     "extension/src/main/java/ghidrarax/application/execution/Guest.java",
     "extension/src/main/java/ghidrarax/application/execution/Inputs.java",
     "extension/src/main/java/ghidrarax/application/execution/InstrumentedGuest.java",
@@ -101,10 +103,14 @@ required_files = [
     "extension/src/main/java/ghidrarax/application/execution/Session.java",
     "extension/src/main/java/ghidrarax/application/execution/WorkerPort.java",
     "extension/src/main/java/ghidrarax/bootstrap/GhidraRAXPlugin.java",
+    "extension/src/main/java/ghidrarax/domain/change/ChangeSet.java",
     "extension/src/main/java/ghidrarax/domain/session/ProgramRevision.java",
     "extension/src/main/java/ghidrarax/domain/value/Knowledge.java",
     "extension/src/main/java/ghidrarax/infrastructure/analysis/FunctionReader.java",
     "extension/src/main/java/ghidrarax/infrastructure/analysis/TrialRunner.java",
+    "extension/src/main/java/ghidrarax/infrastructure/edit/ProgramEditor.java",
+    "extension/src/main/java/ghidrarax/infrastructure/edit/TransactionMonitor.java",
+    "extension/src/main/java/ghidrarax/infrastructure/edit/Types.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/Convention.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/FixtureGuest.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/Observer.java",
@@ -116,6 +122,7 @@ required_files = [
     "extension/src/main/java/ghidrarax/presentation/analysis/FlowGraph.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/FunctionPanel.java",
     "extension/src/main/java/ghidrarax/presentation/cpu/CpuPanel.java",
+    "extension/src/main/java/ghidrarax/presentation/edit/ChangePanel.java",
     "extension/src/main/java/ghidrarax/presentation/execution/RunPanel.java",
     "licenses/unicorn/NOTICE.md",
     "licenses/unicorn/RELINK.md",
@@ -185,11 +192,13 @@ required_tests = [
     "crates/rax-worker/tests/history.rs",
     "crates/rax-worker/tests/prepare.rs",
     "crates/rax-worker/tests/worker.rs",
+    "extension/src/hostTest/java/ghidrarax/infrastructure/edit/EditorTest.java",
     "extension/src/hostTest/java/ghidrarax/infrastructure/guest/InstructionTest.java",
     "extension/src/test/java/ghidrarax/application/analysis/AnalysisJobsTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/AbiTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/SetupTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/WatchesTest.java",
+    "extension/src/test/java/ghidrarax/application/edit/ReviewTest.java",
     "extension/src/test/java/ghidrarax/application/execution/BudgetTest.java",
     "extension/src/test/java/ghidrarax/application/execution/GuardTest.java",
     "extension/src/test/java/ghidrarax/application/execution/InputsTest.java",
@@ -200,6 +209,7 @@ required_tests = [
     "extension/src/test/java/ghidrarax/infrastructure/ipc/WorkerFailureTest.java",
     "extension/src/test/java/ghidrarax/presentation/analysis/FunctionPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/cpu/CpuPanelTest.java",
+    "extension/src/test/java/ghidrarax/presentation/edit/ChangePanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/execution/RunPanelTest.java",
     "licenses/unicorn/COPYING.LESSER",
     "licenses/unicorn/COPYING.LIB-2.0",
@@ -470,6 +480,8 @@ sources = [
     "extension/src/main/java/ghidrarax/application/cpu/CpuImage.java",
     "extension/src/main/java/ghidrarax/application/cpu/Setup.java",
     "extension/src/main/java/ghidrarax/application/cpu/Watches.java",
+    "extension/src/main/java/ghidrarax/application/edit/ApplyReview.java",
+    "extension/src/main/java/ghidrarax/application/edit/Review.java",
     "extension/src/main/java/ghidrarax/application/execution/Guest.java",
     "extension/src/main/java/ghidrarax/application/execution/Inputs.java",
     "extension/src/main/java/ghidrarax/application/execution/InstrumentedGuest.java",
@@ -479,10 +491,14 @@ sources = [
     "extension/src/main/java/ghidrarax/application/execution/Session.java",
     "extension/src/main/java/ghidrarax/application/execution/WorkerPort.java",
     "extension/src/main/java/ghidrarax/bootstrap/GhidraRAXPlugin.java",
+    "extension/src/main/java/ghidrarax/domain/change/ChangeSet.java",
     "extension/src/main/java/ghidrarax/domain/session/ProgramRevision.java",
     "extension/src/main/java/ghidrarax/domain/value/Knowledge.java",
     "extension/src/main/java/ghidrarax/infrastructure/analysis/FunctionReader.java",
     "extension/src/main/java/ghidrarax/infrastructure/analysis/TrialRunner.java",
+    "extension/src/main/java/ghidrarax/infrastructure/edit/ProgramEditor.java",
+    "extension/src/main/java/ghidrarax/infrastructure/edit/TransactionMonitor.java",
+    "extension/src/main/java/ghidrarax/infrastructure/edit/Types.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/Convention.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/FixtureGuest.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/Observer.java",
@@ -494,14 +510,17 @@ sources = [
     "extension/src/main/java/ghidrarax/presentation/analysis/FlowGraph.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/FunctionPanel.java",
     "extension/src/main/java/ghidrarax/presentation/cpu/CpuPanel.java",
+    "extension/src/main/java/ghidrarax/presentation/edit/ChangePanel.java",
     "extension/src/main/java/ghidrarax/presentation/execution/RunPanel.java",
 ]
 test_sources = [
+    "extension/src/hostTest/java/ghidrarax/infrastructure/edit/EditorTest.java",
     "extension/src/hostTest/java/ghidrarax/infrastructure/guest/InstructionTest.java",
     "extension/src/test/java/ghidrarax/application/analysis/AnalysisJobsTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/AbiTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/SetupTest.java",
     "extension/src/test/java/ghidrarax/application/cpu/WatchesTest.java",
+    "extension/src/test/java/ghidrarax/application/edit/ReviewTest.java",
     "extension/src/test/java/ghidrarax/application/execution/BudgetTest.java",
     "extension/src/test/java/ghidrarax/application/execution/GuardTest.java",
     "extension/src/test/java/ghidrarax/application/execution/InputsTest.java",
@@ -512,10 +531,18 @@ test_sources = [
     "extension/src/test/java/ghidrarax/infrastructure/ipc/WorkerFailureTest.java",
     "extension/src/test/java/ghidrarax/presentation/analysis/FunctionPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/cpu/CpuPanelTest.java",
+    "extension/src/test/java/ghidrarax/presentation/edit/ChangePanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/execution/RunPanelTest.java",
 ]
 
 [java.tests]
+"ghidrarax.infrastructure.edit.EditorTest" = [
+    "fieldLayoutAndFunctionTypeUndoTogether",
+    "preservesConflictingTypesAndInvalidNames",
+    "verifiesImplementationAndFallsBackToPreview",
+    "concurrentEditorCannotJoinBetweenReadbackAndCommit",
+    "unavailableOrChangedObjectsCannotApply",
+]
 "ghidrarax.infrastructure.guest.InstructionTest" = [
     "realGuestAndBothEorPaths",
     "independentUnknownDoesNotExecute",
@@ -538,6 +565,7 @@ test_sources = [
     "rejectsSparseOrReorderedEntryPointsAndCancelledDiscovery",
     "compilerStorageMustAgreeWithTheSelectedConvention",
     "restoresStackStateAndMaskOnANewRun",
+    "anApprovedBundleCommitsOnceAndPreservesForeignTransactions",
     "automaticTrialsCannotMoveTheManualExecution",
     "builtinLimitPausesBeforeTheCall",
     "guestRuntimeObservesOnlyBytesReadThroughTheTerminator",
@@ -562,6 +590,12 @@ test_sources = [
 "ghidrarax.application.cpu.WatchesTest" = [
     "bothEndsOfUnsignedRangesAreChecked",
     "resumeSuppressesOnlyOneBoundary",
+]
+"ghidrarax.application.edit.ReviewTest" = [
+    "approvalBindsTheExactProgramEvidenceAndSelectedValues",
+    "observedEvidenceRequiresTheLiveStepAndEveryConsumedValue",
+    "rechecksAfterAdmissionAndRequiresAConfirmedCommit",
+    "missingProofOrUnacknowledgedAssumptionsNeverAuthorizeWrites",
 ]
 "ghidrarax.application.execution.BudgetTest" = [
     "elapsedBudgetDoesNotCommitTheNextRead",
@@ -606,6 +640,9 @@ test_sources = [
 "ghidrarax.presentation.cpu.CpuPanelTest" = [
     "systemModeHasIndependentColorsAndPermissions",
 ]
+"ghidrarax.presentation.edit.ChangePanelTest" = [
+    "rechecksTheEvidenceAfterPreviewInBothThemes",
+]
 "ghidrarax.presentation.execution.RunPanelTest" = [
     "rendersOnlyCommittedSteps",
     "localSourceSelectionIsSeparateFromListing",
@@ -625,6 +662,7 @@ core = [
     "CoreTests.test_full_stack_registers_each_module_and_host_gate",
     "CoreTests.test_analysis_is_measured_separately_per_guest",
     "CoreTests.test_sessions_require_the_guest_and_restoration_checks",
+    "CoreTests.test_reviewer_activation_requires_the_real_transaction_tests",
 ]
 architecture = [
     "BoundaryTests.test_real_rust_declarations_and_renames",
