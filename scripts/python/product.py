@@ -33,6 +33,7 @@ SEMANTIC_SUITES = (
     "paths",
     "path_wire",
     "path_scope",
+    "pages",
     "elf",
     "process",
     "process_session",

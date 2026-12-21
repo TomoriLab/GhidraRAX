@@ -80,6 +80,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
     private AnalysisJobs.Key followed;
     private final ComponentProviderAdapter provider;
     private final LinuxSessions processes;
+    private final ArchiveWorkspace archive;
     private volatile Binding active;
     private long generation;
 
@@ -87,12 +88,15 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         super(tool);
         processes=new LinuxSessions(tasks,()->instance,
             (program,address)->tool.getService(GoToService.class).goTo(address,program));
+        archive=new ArchiveWorkspace(tasks,()->currentProgram,()->instance,
+            ()->tool.getService(ghidra.app.services.ProgramManager.class).getAllOpenPrograms(),this::record);
         tabs.addTab("Execution",panel);
         tabs.addTab("Function",function);
         tabs.addTab("CPU",cpu);
         tabs.addTab("Changes",changes);
         tabs.addTab("Paths",paths);
         tabs.addTab("Linux",processes.panel);
+        tabs.addTab("Records",archive.panel);
         provider = new ComponentProviderAdapter(tool,"GhidraRAX",getName()) {
             {
                 setDefaultWindowPosition(WindowPosition.BOTTOM);
@@ -268,6 +272,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         function.clear();
         active=null;
         processes.detach();
+        archive.clear();
         for (var binding:sessions.values()) {
             binding.guard.cancel();
             tasks.execute(binding::close);
@@ -278,10 +283,22 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         panel.clear();
     }
 
+    private ArchiveWorkspace.Live record(boolean linux) {
+        if (linux) {
+            return processes.selected();
+        }
+        var row=java.util.Objects.requireNonNull(active,"Open a CPU session first");
+        return new ArchiveWorkspace.Live(row.program,row.target,row.guest.entry(),null,row.worker,row.last);
+    }
+
+    static Path home() {
+        var source=GhidraRAXPlugin.class.getProtectionDomain().getCodeSource().getLocation();
+        return Path.of(java.net.URI.create(source.toExternalForm())).getParent().getParent();
+    }
+
     static WorkerClient connect(Consumer<? super Location> listing,Consumer<? super String> presented)
             throws IOException {
-        var source=GhidraRAXPlugin.class.getProtectionDomain().getCodeSource().getLocation();
-        var home=Path.of(java.net.URI.create(source.toExternalForm())).getParent().getParent();
+        var home=home();
         return new WorkerClient(home.resolve("os/linux_x86_64/rax-worker"),
             Files.readString(home.resolve("data/build-info.json")),listing::accept,presented::accept);
     }

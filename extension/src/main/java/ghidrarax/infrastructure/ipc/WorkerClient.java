@@ -8,6 +8,7 @@ import com.google.gson.JsonObject;
 import ghidrarax.application.execution.Session;
 import ghidrarax.application.process.GuestOptions;
 import ghidrarax.application.process.ProcessReport;
+import ghidrarax.application.records.Recording.Proof;
 import java.util.HexFormat;
 import ghidrarax.application.execution.NativePort;
 import ghidrarax.application.execution.InstrumentedGuest.Effects;
@@ -167,10 +168,40 @@ public final class WorkerClient implements NativePort {
         return new ProcessCodec(exchange(message,"snapshot")).report();
     }
 
+    public ProcessReport processStatus() throws IOException {
+        return new ProcessCodec(exchange(packet("status"),"snapshot")).report();
+    }
+
     public ProcessReport advance(int limit) throws IOException {
         var requestMessage=keyed("advance",++request);
         requestMessage.addProperty("limit",limit);
         return new ProcessCodec(exchange(requestMessage,"snapshot")).report();
+    }
+
+    private JsonObject at(String operation,long sequence) {
+        var message=packet(operation);
+        var id=new JsonObject();
+        id.addProperty("session",session);
+        id.addProperty("run",run);
+        id.addProperty("sequence",sequence);
+        message.add("id",id);
+        return message;
+    }
+
+    public Snapshot page(long sequence) throws IOException {
+        return snapshot(exchange(at("page",sequence),"snapshot"));
+    }
+
+    public Proof proof(long sequence) throws IOException {
+        var message=at("audit",sequence);
+        var reply=exchange(message,"evidence");
+        if (!message.get("id").equals(reply.get("id"))) {
+            throw new IOException("Evidence belongs to another step");
+        }
+        return new Proof(sequence,reply.get("entered").getAsInt(),reply.get("returned").getAsInt(),
+            reply.get("monitored").getAsBoolean(),reply.get("executions").getAsInt(),
+            reply.get("applications").getAsInt(),List.of(Frames.JSON.fromJson(reply.get("writes"),String[].class)),
+            List.of(Frames.JSON.fromJson(reply.get("loads"),String[].class)));
     }
 
     public String memory() throws IOException {

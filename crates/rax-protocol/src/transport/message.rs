@@ -130,6 +130,9 @@ pub struct View {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Packet {
+    Page {
+        id: StepId,
+    },
     FilePart {
         session: u64,
         run: u64,

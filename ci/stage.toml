@@ -1,4 +1,4 @@
-ci_gate_stage = "7"
+ci_gate_stage = "8"
 modules = ["rax-core", "rax-analysis", "rax-application", "rax-protocol", "rax-worker", "rax-ui", "extension"]
 languages = ["rust", "java"]
 required_jobs = ["preflight", "architecture", "license-check", "lint", "verification-tests", "semantic-checks", "rust-tests", "java-tests", "integration", "coverage", "package-smoke", "quality-gate"]
@@ -118,6 +118,9 @@ required_files = [
     "extension/src/main/java/ghidrarax/application/execution/WorkerPort.java",
     "extension/src/main/java/ghidrarax/application/process/GuestOptions.java",
     "extension/src/main/java/ghidrarax/application/process/ProcessReport.java",
+    "extension/src/main/java/ghidrarax/application/records/Recording.java",
+    "extension/src/main/java/ghidrarax/application/records/Reports.java",
+    "extension/src/main/java/ghidrarax/bootstrap/ArchiveWorkspace.java",
     "extension/src/main/java/ghidrarax/bootstrap/GhidraRAXPlugin.java",
     "extension/src/main/java/ghidrarax/bootstrap/LinuxSessions.java",
     "extension/src/main/java/ghidrarax/domain/change/ChangeSet.java",
@@ -125,12 +128,14 @@ required_files = [
     "extension/src/main/java/ghidrarax/domain/value/Knowledge.java",
     "extension/src/main/java/ghidrarax/infrastructure/analysis/FunctionReader.java",
     "extension/src/main/java/ghidrarax/infrastructure/analysis/PathRunner.java",
+    "extension/src/main/java/ghidrarax/infrastructure/analysis/Queries.java",
     "extension/src/main/java/ghidrarax/infrastructure/analysis/TrialRunner.java",
     "extension/src/main/java/ghidrarax/infrastructure/edit/ProgramEditor.java",
     "extension/src/main/java/ghidrarax/infrastructure/edit/TransactionMonitor.java",
     "extension/src/main/java/ghidrarax/infrastructure/edit/Types.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/Convention.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/FixtureGuest.java",
+    "extension/src/main/java/ghidrarax/infrastructure/guest/GuestUpload.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/Observer.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/PcodeGuest.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/Scope.java",
@@ -139,6 +144,9 @@ required_files = [
     "extension/src/main/java/ghidrarax/infrastructure/ipc/PathCodec.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/ProcessCodec.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/WorkerClient.java",
+    "extension/src/main/java/ghidrarax/infrastructure/records/Capture.java",
+    "extension/src/main/java/ghidrarax/infrastructure/records/LocalRecords.java",
+    "extension/src/main/java/ghidrarax/infrastructure/records/Replay.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/FlowGraph.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/FunctionPanel.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/PathPanel.java",
@@ -146,6 +154,7 @@ required_files = [
     "extension/src/main/java/ghidrarax/presentation/edit/ChangePanel.java",
     "extension/src/main/java/ghidrarax/presentation/execution/RunPanel.java",
     "extension/src/main/java/ghidrarax/presentation/process/ProcessPanel.java",
+    "extension/src/main/java/ghidrarax/presentation/records/RecordPanel.java",
     "licenses/unicorn/NOTICE.md",
     "licenses/unicorn/RELINK.md",
     "pyproject.toml",
@@ -219,6 +228,7 @@ required_tests = [
     "crates/rax-ui/tests/unit/display.rs",
     "crates/rax-worker/tests/boundaries.rs",
     "crates/rax-worker/tests/history.rs",
+    "crates/rax-worker/tests/pages.rs",
     "crates/rax-worker/tests/path_wire.rs",
     "crates/rax-worker/tests/prepare.rs",
     "crates/rax-worker/tests/process_wire.rs",
@@ -240,6 +250,7 @@ required_tests = [
     "extension/src/test/java/ghidrarax/infrastructure/guest/ObserverTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/ipc/TransportTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/ipc/WorkerFailureTest.java",
+    "extension/src/test/java/ghidrarax/infrastructure/records/LocalRecordsTest.java",
     "extension/src/test/java/ghidrarax/presentation/analysis/FunctionPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/analysis/PathPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/cpu/CpuPanelTest.java",
@@ -414,6 +425,7 @@ inspector = "rax-ui"
 display = "rax-ui"
 boundaries = "rax-worker"
 history = "rax-worker"
+pages = "rax-worker"
 path_wire = "rax-worker"
 prepare = "rax-worker"
 process_wire = "rax-worker"
@@ -569,6 +581,9 @@ history = [
     "a_pinned_history_is_read_only_after_reset",
     "audit_records_measured_port_and_host_calls_only_after_commit",
 ]
+pages = [
+    "all_steps_can_be_saved_without_moving_the_inspector_selection",
+]
 path_wire = [
     "path_protocol_preserves_first_difference_and_unknown_results",
 ]
@@ -609,6 +624,9 @@ sources = [
     "extension/src/main/java/ghidrarax/application/execution/WorkerPort.java",
     "extension/src/main/java/ghidrarax/application/process/GuestOptions.java",
     "extension/src/main/java/ghidrarax/application/process/ProcessReport.java",
+    "extension/src/main/java/ghidrarax/application/records/Recording.java",
+    "extension/src/main/java/ghidrarax/application/records/Reports.java",
+    "extension/src/main/java/ghidrarax/bootstrap/ArchiveWorkspace.java",
     "extension/src/main/java/ghidrarax/bootstrap/GhidraRAXPlugin.java",
     "extension/src/main/java/ghidrarax/bootstrap/LinuxSessions.java",
     "extension/src/main/java/ghidrarax/domain/change/ChangeSet.java",
@@ -616,12 +634,14 @@ sources = [
     "extension/src/main/java/ghidrarax/domain/value/Knowledge.java",
     "extension/src/main/java/ghidrarax/infrastructure/analysis/FunctionReader.java",
     "extension/src/main/java/ghidrarax/infrastructure/analysis/PathRunner.java",
+    "extension/src/main/java/ghidrarax/infrastructure/analysis/Queries.java",
     "extension/src/main/java/ghidrarax/infrastructure/analysis/TrialRunner.java",
     "extension/src/main/java/ghidrarax/infrastructure/edit/ProgramEditor.java",
     "extension/src/main/java/ghidrarax/infrastructure/edit/TransactionMonitor.java",
     "extension/src/main/java/ghidrarax/infrastructure/edit/Types.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/Convention.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/FixtureGuest.java",
+    "extension/src/main/java/ghidrarax/infrastructure/guest/GuestUpload.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/Observer.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/PcodeGuest.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/Scope.java",
@@ -630,6 +650,9 @@ sources = [
     "extension/src/main/java/ghidrarax/infrastructure/ipc/PathCodec.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/ProcessCodec.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/WorkerClient.java",
+    "extension/src/main/java/ghidrarax/infrastructure/records/Capture.java",
+    "extension/src/main/java/ghidrarax/infrastructure/records/LocalRecords.java",
+    "extension/src/main/java/ghidrarax/infrastructure/records/Replay.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/FlowGraph.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/FunctionPanel.java",
     "extension/src/main/java/ghidrarax/presentation/analysis/PathPanel.java",
@@ -637,6 +660,7 @@ sources = [
     "extension/src/main/java/ghidrarax/presentation/edit/ChangePanel.java",
     "extension/src/main/java/ghidrarax/presentation/execution/RunPanel.java",
     "extension/src/main/java/ghidrarax/presentation/process/ProcessPanel.java",
+    "extension/src/main/java/ghidrarax/presentation/records/RecordPanel.java",
 ]
 test_sources = [
     "extension/src/hostTest/java/ghidrarax/infrastructure/edit/EditorTest.java",
@@ -656,6 +680,7 @@ test_sources = [
     "extension/src/test/java/ghidrarax/infrastructure/guest/ObserverTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/ipc/TransportTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/ipc/WorkerFailureTest.java",
+    "extension/src/test/java/ghidrarax/infrastructure/records/LocalRecordsTest.java",
     "extension/src/test/java/ghidrarax/presentation/analysis/FunctionPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/analysis/PathPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/cpu/CpuPanelTest.java",
@@ -695,6 +720,7 @@ test_sources = [
     "compilerStorageMustAgreeWithTheSelectedConvention",
     "restoresStackStateAndMaskOnANewRun",
     "anApprovedBundleCommitsOnceAndPreservesForeignTransactions",
+    "recordsTheCompleteTraceAndChecksLoadedBytesBeforeReplay",
     "pathFailuresAreExplicitAndDoNotClaimInfeasibility",
     "replaysTheAlternativeUsingRealPcodeOnBothGuests",
     "automaticTrialsCannotMoveTheManualExecution",
@@ -767,11 +793,19 @@ test_sources = [
     "stepAndRetry",
 ]
 "ghidrarax.infrastructure.ipc.WorkerFailureTest" = [
+    "archivingRejectsForeignOrMissingRows",
     "requiresTheRightProcessAndCapabilities",
     "refusesAlteredKeysAndBatchBounds",
     "timeoutInterruptedWaitAndUnresponsiveChild",
     "lateReceiptAfterRecoveryCannotPoisonTheNextReply",
     "rejectsWrongExecutionWitnesses",
+]
+"ghidrarax.infrastructure.records.LocalRecordsTest" = [
+    "fixedWidthWordsAreNeverRoundedAndSessionsNeverCollide",
+    "exportsOnlySelectedSectionsAndPinsYaraBytes",
+    "aReplayNeedsIdenticalProvenanceAndOutcomes",
+    "noMissingInstructionOrProofSurvivesDecode",
+    "migrateTheDraftWithoutModifyingItsSource",
 ]
 "ghidrarax.presentation.analysis.FunctionPanelTest" = [
     "identifiesRepeatedEdgesInBothThemes",
@@ -810,6 +844,7 @@ core = [
     "CoreTests.test_reviewer_activation_requires_the_real_transaction_tests",
     "CoreTests.test_paths_require_a_real_replay",
     "CoreTests.test_process_gate_requires_both_guests_and_the_fixed_fixture",
+    "CoreTests.test_record_stage_requires_migration_and_unpinned_history",
 ]
 architecture = [
     "BoundaryTests.test_real_rust_declarations_and_renames",

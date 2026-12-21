@@ -128,6 +128,16 @@ class CoreTests(unittest.TestCase):
             [4, -9],
         )
 
+    def test_record_stage_requires_migration_and_unpinned_history(self):
+        cfg = toml(ROOT / "ci/stage.toml")
+        storage = Path("extension/src/main/java/ghidrarax/infrastructure/records/LocalRecords.java")
+        self.assertEqual(policy.detect([storage]).name, "8")
+        self.assertIn("pages", product.SEMANTIC_SUITES)
+        self.assertIn(
+            "migrateTheDraftWithoutModifyingItsSource",
+            cfg["java"]["tests"]["ghidrarax.infrastructure.records.LocalRecordsTest"],
+        )
+
     def test_cargo_source_inventory(self):
         cfg = toml(ROOT / "ci/stage.toml")
         paths = [Path(p) for p in cfg["required_files"] + cfg["required_tests"]]

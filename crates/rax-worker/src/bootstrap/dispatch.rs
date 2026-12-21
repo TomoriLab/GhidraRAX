@@ -24,12 +24,13 @@ impl Connection {
     }
 
     pub fn snapshot(&self, inspector: bool) -> Packet {
+        self.window(self.pinned.filter(|_| inspector))
+    }
+    fn window(&self, cursor: Option<StepId>) -> Packet {
         if let Some(guest) = &self.guest {
-            return linux::view(&self.target, guest, self.pinned.filter(|_| inspector));
+            return linux::view(&self.target, guest, cursor);
         }
         let current = self.session.status();
-        // Swing must never confuse a pinned historic row with the active guest state.
-        let cursor = self.pinned.filter(|_| inspector);
         let history = self
             .session
             .records(cursor.map_or(current.run, |id| id.run));
@@ -105,6 +106,22 @@ impl Connection {
 
     fn handle(&mut self, packet: Packet, inspector: bool) -> Outcome<Packet> {
         use Packet::*;
+        if let Page { id } = packet {
+            let (run, confirmed) = self.guest.as_ref().map_or_else(
+                || {
+                    let status = self.session.status();
+                    (status.run, status.confirmed)
+                },
+                |guest| (guest.run, guest.process.steps.len() as u64),
+            );
+            if (id.session, id.run) != (self.target.session, run) {
+                return Err(Rejection::Stale);
+            }
+            if !(1..=confirmed).contains(&id.sequence) {
+                return Err(Rejection::Gap);
+            }
+            return Result::Ok(self.window(Some(id)));
+        }
         if let Some(guest) = &mut self.guest {
             return linux::control(guest, &self.target, &mut self.pinned, packet, inspector);
         }

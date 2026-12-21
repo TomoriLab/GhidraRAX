@@ -50,6 +50,11 @@ final class LinuxSessions {
         panel.list(List.copyOf(jobs.keySet()),0);
     }
 
+    ArchiveWorkspace.Live selected() {
+        var job=java.util.Objects.requireNonNull(active,"Load a Linux process first");
+        return new ArchiveWorkspace.Live(job.program,job.target,null,job.settings,job.worker,job.result.snapshot());
+    }
+
     void detach() {
         for (var job:List.copyOf(jobs.values())) {
             close(job);
@@ -142,14 +147,7 @@ final class LinuxSessions {
                 worker=GhidraRAXPlugin.connect(location->update(()->jump(location)),
                     backend->update(()->panel.status("Inspector "+backend)));
                 worker.open(target);
-                var files=program.getMemory().getAllFileBytes();
-                for (var entry:entries) {
-                    var file=files.get(entry.index());
-                    byte[] data=new byte[GuestOptions.length(file.getSize())];
-                    java.util.Objects.checkFromIndexSize(0,data.length,file.getOriginalBytes(0,data));
-                    worker.upload(entry.path(),data);
-                }
-                result=worker.boot(entries.getFirst().path(),settings);
+                result=new ghidrarax.infrastructure.guest.GuestUpload().load(worker,program,settings,entries);
                 perform("view");
             } catch (IOException | GeneralSecurityException | RuntimeException failed) {
                 close();

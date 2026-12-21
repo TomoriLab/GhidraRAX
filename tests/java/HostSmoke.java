@@ -34,12 +34,22 @@ import javax.swing.SwingUtilities;
 public final class HostSmoke {
     private static final class Tool extends PluginTool {
         private volatile Address address;
+        private ghidra.program.model.listing.Program[] documents={};
 
         Tool() {
             super(null,null,null,"CodeBrowser",true,true,false);
         }
 
         @Override public <T> T getService(Class<T> type) {
+            if (type == ghidra.app.services.ProgramManager.class) {
+                return type.cast(Proxy.newProxyInstance(type.getClassLoader(),new Class<?>[]{type},
+                    (proxy,method,args)->{
+                        if (method.getName().equals("getAllOpenPrograms")) {
+                            return documents;
+                        }
+                        throw new AssertionError(method);
+                    }));
+            }
             if (type == GoToService.class) {
                 return type.cast(Proxy.newProxyInstance(type.getClassLoader(),new Class<?>[]{type},
                     (proxy,method,args) -> {
@@ -164,8 +174,136 @@ public final class HostSmoke {
         }
     }
 
+    private static void checkRecords(Tool tool,ProgramDB program,Address address,Container panel) throws Exception {
+        if (edt(()->find(panel,"saveTrace"))==null) {
+            throw new AssertionError("Missing archive action");
+        }
+        var directory=Path.of(System.getProperty("user.home"),"my synthetic archive");
+        edit(panel,"recordFolder",directory.toString());
+        edt(()->{
+            var find=(AbstractButton)find(panel,"findRecords");
+            find.setActionCommand("invalid");
+            find.doClick(0);
+            find.setActionCommand("findRecords");
+            return true;
+        });
+        await(panel,"recordStatus","Unknown record command");
+        edit(panel,"recordLabel","cpu-demo");
+        click(panel,"saveTrace");
+        await(panel,"recordStatus","Saved cpu-demo");
+        click(panel,"replayRecord");
+        await(panel,"recordStatus","Replay matched");
+        click(panel,"includeMEMORY");
+        click(panel,"reportRecord");
+        await(panel,"recordStatus","Markdown preview");
+        click(panel,"exportRecord");
+        await(panel,"recordStatus","Exported");
+        click(panel,"ruleRecord");
+        await(panel,"recordStatus","YARA preview");
+        click(panel,"exportRecord");
+        await(panel,"recordStatus","Exported");
+        try (var files=Files.list(directory)) {
+            var names=files.toList();
+            for (var suffix:List.of(".md",".yar",".rax.json")) {
+                var path=names.stream().filter(x->x.toString().endsWith(suffix)).findFirst().orElseThrow();
+                if (Files.size(path)==0) {
+                    throw new AssertionError("Empty export "+path);
+                }
+            }
+        }
+        try (var files=Files.list(directory)) {
+            var source=files.filter(path->path.toString().endsWith(".rax.json")).findFirst().orElseThrow();
+            var draft=directory.resolve("baseline.rax");
+            var json=com.google.gson.JsonParser.parseString(Files.readString(source)).getAsJsonObject();
+            json.remove("sha256");
+            json.addProperty("schema_version",0);
+            Files.writeString(draft,json.toString());
+            edit(panel,"draftPath",draft.toString());
+            edit(panel,"recordFolder",directory.resolve("converted").toString());
+            click(panel,"migrateRecord");
+            await(panel,"recordStatus","Converted a copy");
+            if (!Files.readString(draft).equals(json.toString())) {
+                throw new AssertionError("Migration changed its input");
+            }
+            edit(panel,"recordFolder",directory.toString());
+        }
+        edit(panel,"recordLabel","linux-demo");
+        click(panel,"saveGuest");
+        await(panel,"recordStatus","Saved linux-demo");
+        click(panel,"replayRecord");
+        await(panel,"recordStatus","Replay matched");
+        click(panel,"currentOnly");
+        click(panel,"findRecords");
+        await(panel,"recordStatus","2 records");
+        click(panel,"currentOnly");
+        edt(()->{
+            ((javax.swing.JComboBox<?>)find(panel,"leftRecord")).setSelectedIndex(0);
+            ((javax.swing.JComboBox<?>)find(panel,"rightRecord")).setSelectedIndex(1);
+            return true;
+        });
+        click(panel,"compareRecords");
+        await(panel,"recordStatus","Compared");
+        edit(panel,"recordSearch","cpu-demo");
+        click(panel,"findRecords");
+        await(panel,"recordStatus","1 records");
+        click(panel,"replayRecord");
+        await(panel,"recordStatus","Replay matched");
+        var sibling=new ProgramDB("Second",program.getLanguage(),program.getLanguage().getDefaultCompilerSpec(),HostSmoke.class);
+        try {
+            int tx=sibling.startTransaction("second program");
+            try {
+                sibling.getMemory().createInitializedBlock("second",address,12,(byte)0,TaskMonitor.DUMMY,false);
+                sibling.getMemory().setBytes(address,java.util.HexFormat.of().parseHex("1f2003d5c0035fd6"));
+                var body=new ghidra.program.model.address.AddressSet(address,address.add(7));
+                if (!new ghidra.app.cmd.disassemble.DisassembleCommand(address,body,true)
+                        .applyTo(sibling,TaskMonitor.DUMMY)) {
+                    throw new AssertionError("Second disassembly failed");
+                }
+                sibling.getFunctionManager().createFunction("Different",address,body,
+                    ghidra.program.model.symbol.SourceType.USER_DEFINED);
+            } finally {
+                sibling.endTransaction(tx,true);
+            }
+            tool.documents=new ghidra.program.model.listing.Program[]{program,sibling};
+            edt(()->{
+                ((AbstractButton)find(panel,"findRecords")).doClick(0);
+                ((AbstractButton)find(panel,"browsePrograms")).doClick(0);
+                return true;
+            });
+            click(panel,"comparePrograms");
+            await(panel,"recordStatus","two different");
+            edit(panel,"leftAddress","401000");
+            edit(panel,"rightAddress","0x401000");
+            edt(()->{
+                ((javax.swing.JComboBox<?>)find(panel,"rightProgram")).setSelectedIndex(1);
+                return true;
+            });
+            click(panel,"comparePrograms");
+            await(panel,"recordStatus","Compared programs");
+            String compared=edt(()->((javax.swing.JTextArea)find(panel,"recordPreview")).getText());
+            if (!compared.contains("Demo") || !compared.contains("Different")) {
+                throw new AssertionError("Equal addresses collapsed "+compared);
+            }
+            edit(panel,"leftAddress","401000 401030");
+            click(panel,"batchPrograms");
+            await(panel,"recordStatus","2 addresses");
+            String report=edt(()->((javax.swing.JTextArea)find(panel,"recordPreview")).getText());
+            if (!report.contains("No function")) {
+                throw new AssertionError("The empty function was dropped");
+            }
+        } finally {
+            tool.documents=new ghidra.program.model.listing.Program[]{program};
+            click(panel,"browsePrograms");
+            sibling.release(HostSmoke.class);
+        }
+    }
+
     private static void checkProcesses(Tool tool,ProgramDB program,Address address,String backend) throws Exception {
         var panel=edt(()->tool.getComponentProvider("GhidraRAX").getComponent());
+        click(panel,"saveTrace");
+        await(panel,"recordStatus","Open a CPU session");
+        click(panel,"saveGuest");
+        await(panel,"recordStatus","Load a Linux process");
         click(panel,"guestRun");
         await(panel,"processState","Select Emulate");
         action(tool,program,address,"Emulate Linux Process");
@@ -546,6 +684,7 @@ public final class HostSmoke {
                 throw new AssertionError("Explicit Listing navigation failed " + tool.address);
             }
             tool.address=null;
+            checkRecords(tool,program,address,panel);
             click(panel,"reviewStep");
             await(panel,"reviewStatus","OBSERVED");
             click(panel,"reject");
@@ -574,6 +713,8 @@ public final class HostSmoke {
             } finally {
                 program.endTransaction(edit,true);
             }
+            click(panel,"replayRecord");
+            await(panel,"recordStatus","Unverified");
             click(panel,"guestGoto");
             await(panel,"processState","no longer belongs");
             click(panel,"guestStep");

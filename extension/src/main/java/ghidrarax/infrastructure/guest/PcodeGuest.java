@@ -62,6 +62,8 @@ public final class PcodeGuest implements InstrumentedGuest {
         reset();
     }
 
+    public CpuImage entry() {return configuration;}
+
     public CpuImage image() {
         return new CpuImage(saved.pc,saved.cells,configuration.regions(),configuration.calls(),
             saved.sources,configuration.userMode(),configuration.function(),configuration.limit());

@@ -749,6 +749,57 @@ public final class InstructionTest {
         });
     }
 
+    @Test public void recordsTheCompleteTraceAndChecksLoadedBytesBeforeReplay() throws Exception {
+        var build=new ghidrarax.application.records.Recording.Build("0.1.0-dev","id","rev","12.2",1,1,
+            "rules","a".repeat(64));
+        var capture=new ghidrarax.infrastructure.records.Capture(build);
+        check(X86,"ebfe",List.of(Cell.constant("RAX",64,-1L)),(program,target,guest,worker)->{
+            var initial=guest.image();
+            var trace=new Session(target,worker,guest).execute("run",78,()->false);
+            assertEquals(64,trace.steps().size());
+            var record=capture.recording("loop",program,target,initial,null,worker,trace);
+            assertNotNull(record,"record beyond window");
+            var otherBuild=new ghidrarax.application.records.Recording.Build("0.1.0-dev","different","rev",
+                "12.2",1,1,"rules","a".repeat(64));
+            assertFalse(new ghidrarax.infrastructure.records.Capture(otherBuild)
+                .canReplay(program,record,target.program()));
+            var altered=new ghidrarax.application.records.Recording(record.id(),record.label(),record.created(),
+                record.build(),record.binary(),record.target(),record.initial(),null,record.trace(),record.evidence(),
+                java.util.Collections.nCopies(78,"other"),record.findings(),record.function());
+            assertFalse(capture.canReplay(program,altered,target.program()));
+            assertEquals(78,record.trace().confirmed());
+            assertEquals(78,record.trace().steps().size());
+            assertEquals(78,record.evidence().size());
+            assertEquals(78,record.contexts().size());
+            assertEquals("unavailable",record.binary().original());
+            assertEquals(64,record.binary().definition().length());
+            assertTrue(capture.canReplay(program,record,target.program()));
+            var replayer=new ghidrarax.infrastructure.records.Replay(capture,
+                ()->new WorkerClient(BINARY,metadata,unused->{},unused->{}));
+            assertTrue(replayer.verify(program,target.program(),record),"fresh worker replay");
+            assertEquals(trace,worker.status());
+            var queries=new ghidrarax.infrastructure.analysis.Queries();
+            assertThrows(IllegalArgumentException.class,()->queries.one(program,"1000 1001",TaskMonitor.DUMMY));
+            assertThrows(IllegalArgumentException.class,()->queries.inspect(program,List.of(),TaskMonitor.DUMMY));
+            assertThrows(IllegalArgumentException.class,()->queries.inspect(program,
+                java.util.Collections.nCopies(129,1L),TaskMonitor.DUMMY));
+            int edit=program.startTransaction("external byte");
+            try {
+                var at=program.getAddressFactory().getDefaultAddressSpace().getAddress(PC);
+                program.getMemory().setByte(at,(byte)0x90);
+                program.getMemory().createUninitializedBlock("bss",at.add(0x200),128,false);
+                program.getRelocationTable().add(at,ghidra.program.model.reloc.Relocation.Status.APPLIED,1,
+                    new long[]{PC},new byte[]{(byte)0xeb},"location");
+            } finally {
+                program.endTransaction(edit,true);
+            }
+            assertFalse(capture.canReplay(program,record,target.program()));
+            assertFalse(replayer.verify(program,target.program(),record));
+            assertThrows(IllegalArgumentException.class,()->capture.recording("stale",program,
+                target,initial,null,worker,trace));
+        });
+    }
+
     @Test public void pathFailuresAreExplicitAndDoNotClaimInfeasibility() throws Exception {
         var runner=new ghidrarax.infrastructure.analysis.PathRunner(
             ()->new WorkerClient(BINARY,metadata,unused->{},unused->{}));

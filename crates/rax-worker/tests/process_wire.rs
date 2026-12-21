@@ -114,6 +114,9 @@ fn guest_snapshot_round_trips_syscalls_and_inspector_navigation() {
     );
     assert_eq!(details.calls[1].result, None);
     let id = step(write.sequence);
+    let page = view(guest.dispatch(Packet::Page { id }, false).unwrap());
+    assert_eq!(page.process.unwrap().calls, details.calls);
+    assert_eq!(view(guest.status().unwrap()).pinned, None);
     let cursor = view(guest.dispatch(Packet::Select { id }, true).unwrap());
     assert_eq!(cursor.pinned, Some(id));
     let Packet::Listing { id: actual, pc, .. } =

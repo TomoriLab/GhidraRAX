@@ -28,6 +28,24 @@ public final class WorkerFailureTest {
         {"op":"receipt","key":%s,"first":1,"last":2,"version":1}
         """.formatted(KEY);
 
+    @Test public void archivingRejectsForeignOrMissingRows() throws Exception {
+        String snapshot="""
+            {"op":"snapshot","view":{"run":5,"version":8,"confirmed":1,"pc":"0x0000000000000000",
+                "state":"Paused","steps":[],"notes":[]}}
+            """;
+        for (var tail:List.of(new Snapshot(5,1,8,"Paused",0,List.of()),
+            new Snapshot(5,1,9,"Paused",0,List.of()),new Snapshot(6,1,8,"Paused",0,List.of()))) {
+            try (var host=new Peer(HELLO,snapshot).start()) {
+                assertThrows(IOException.class,()->ghidrarax.infrastructure.records.Capture.history(host,tail));
+            }
+        }
+        try (var host=new Peer(HELLO,"{\"op\":\"evidence\",\"id\":{}}").start()) {
+            assertThrows(IOException.class,()->host.proof(5));
+            var empty=new Snapshot(1,0,0,"Ready",0,List.of());
+            assertThrows(IllegalArgumentException.class,()->ghidrarax.infrastructure.records.Capture.history(host,empty));
+        }
+    }
+
     private static final class Peer extends Process {
         final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         final CountDownLatch release = new CountDownLatch(1);
