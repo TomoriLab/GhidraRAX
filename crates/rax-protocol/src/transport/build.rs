@@ -25,9 +25,13 @@ impl Build {
         }
     }
     pub fn metadata(&self) -> String {
-        String::new()
+        serde_json::to_string(self).expect("build metadata has only strings and integers")
     }
 }
-pub fn cli(_name: &str, _arg: Option<&str>) -> Option<String> {
-    None
+pub fn cli(name: &str, arg: Option<&str>) -> Option<String> {
+    match arg {
+        Some("--version") => Some(format!("{name} {}", env!("CARGO_PKG_VERSION"))),
+        Some("--build-info") => Some(Build::current().metadata()),
+        _ => None,
+    }
 }

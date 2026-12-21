@@ -105,6 +105,7 @@ pub struct View {
     pub run: u64,
     pub state: String,
     pub confirmed: u64,
+    pub reviewed_through: u64,
     pub version: u64,
     pub pc: Hex,
     pub pinned: Option<StepId>,
@@ -114,6 +115,11 @@ pub struct View {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Packet {
+    Presented {
+        backend: String,
+        selected: Option<StepId>,
+        confirmed: u64,
+    },
     Hello {
         role: Role,
         build: Build,
@@ -198,13 +204,31 @@ impl Packet {
         Self::Hello {
             role,
             build: Build::current(),
-            capabilities: vec![],
+            capabilities: vec!["masked-values".into(), "step-history".into()],
         }
     }
-    pub fn matches(&self, _peer: Role) -> bool {
-        false
+
+    pub fn matches(&self, peer: Role) -> bool {
+        if let Self::Hello {
+            role,
+            build,
+            capabilities,
+        } = self
+        {
+            *role == peer
+                && *build == Build::current()
+                && ["masked-values", "step-history"]
+                    .iter()
+                    .all(|required| capabilities.iter().any(|name| name == required))
+        } else {
+            false
+        }
     }
+
     pub fn inspector_request(&self) -> bool {
-        false
+        matches!(
+            self,
+            Self::Select { .. } | Self::Navigate { .. } | Self::Status | Self::Follow
+        )
     }
 }

@@ -25,13 +25,28 @@ pub struct TraceIndex {
 }
 
 impl TraceIndex {
-    pub fn record(&mut self, _row: Observation) -> bool {
-        false
+    pub fn record(&mut self, row: Observation) -> bool {
+        if row.id.sequence == 0 || self.steps.contains_key(&row.id) {
+            return false;
+        }
+        self.steps.insert(row.id, row);
+        true
     }
+
     pub fn at(&self, id: StepRef) -> Option<&Observation> {
         self.steps.get(&id)
     }
-    pub fn visits(&self, _program: &str, _revision: u64, _space: &str, _pc: u64) -> Vec<StepRef> {
-        vec![]
+
+    pub fn visits(&self, program: &str, revision: u64, space: &str, pc: u64) -> Vec<StepRef> {
+        self.steps
+            .values()
+            .filter(|item| {
+                item.program == program
+                    && item.revision == revision
+                    && item.space == space
+                    && item.pc == pc
+            })
+            .map(|item| item.id)
+            .collect()
     }
 }

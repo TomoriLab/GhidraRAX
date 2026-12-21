@@ -1,6 +1,7 @@
 //! Session use cases. Implementations of the outbound ports live in the worker.
 mod application {
     pub mod execution {
+        mod evaluation;
         pub mod model;
         pub mod service;
     }
