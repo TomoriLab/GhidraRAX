@@ -5,6 +5,12 @@ import docking.action.MenuData;
 import ghidra.app.CorePluginPackage;
 import ghidra.app.context.ListingActionContext;
 import ghidra.app.context.ListingContextAction;
+import ghidra.app.context.ProgramLocationActionContext;
+import ghidra.app.context.ProgramLocationContextAction;
+import ghidra.util.task.TaskMonitorAdapter;
+import ghidrarax.presentation.analysis.FunctionPanel;
+import ghidrarax.infrastructure.analysis.FunctionReader;
+import javax.swing.JTabbedPane;
 import ghidra.app.services.GoToService;
 import ghidra.framework.plugintool.ComponentProviderAdapter;
 import ghidra.program.model.listing.Program;
@@ -41,6 +47,10 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
     private final RunPanel panel = new RunPanel(this::dispatch);
     private final ExecutorService tasks = Executors.newSingleThreadExecutor(
         Thread.ofVirtual().name("GhidraRAX host").factory());
+    private final JTabbedPane tabs = new JTabbedPane();
+    private final FunctionPanel function = new FunctionPanel();
+    private final ProgramLocationContextAction analyze;
+    private TaskMonitorAdapter query = new TaskMonitorAdapter(true);
     private final ComponentProviderAdapter provider;
     private final ListingContextAction selection;
     private volatile Binding active;
@@ -48,11 +58,13 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
 
     public GhidraRAXPlugin(PluginTool tool) {
         super(tool);
+        tabs.addTab("Execution",panel);
+        tabs.addTab("Function",function);
         provider = new ComponentProviderAdapter(tool,"GhidraRAX",getName()) {
             {
                 setDefaultWindowPosition(WindowPosition.BOTTOM);
             }
-            @Override public JComponent getComponent() { return panel; }
+            @Override public JComponent getComponent() { return tabs; }
         };
         provider.addToTool();
         selection = new ListingContextAction("Emulate Selection",getName()) {
@@ -65,10 +77,34 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         };
         selection.setPopupMenuData(new MenuData(new String[]{"GhidraRAX","Emulate Selection"}));
         tool.addAction(selection);
+        analyze=new ProgramLocationContextAction("Analyze Function",getName()) {
+            @Override protected void actionPerformed(ProgramLocationActionContext context) {
+                inspectFunction(context);
+            }
+        };
+        analyze.setPopupMenuData(new MenuData(new String[]{"GhidraRAX","Analyze Function"}));
+        tool.addAction(analyze);
+    }
+
+    private void inspectFunction(ProgramLocationActionContext context) {
+        query.cancel();
+        function.begin();
+        provider.setVisible(true);
+        tabs.setSelectedComponent(function);
+        var program=context.getProgram();
+        var address=context.getAddress();
+        var monitor=new TaskMonitorAdapter(true);
+        query=monitor;
+        tasks.execute(()->{
+            var data=new FunctionReader().inspect(program,address,monitor);
+            SwingUtilities.invokeLater(()->function.present(data,
+                program.getModificationNumber(),monitor.isCancelled()));
+        });
     }
 
     private void open(ListingActionContext context) {
         detach();
+        tabs.setSelectedComponent(panel);
         provider.setVisible(true);
         var program = context.getProgram();
         var range = context.getSelection();
@@ -92,6 +128,8 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         Binding binding = active;
         if (binding == null) {
             panel.clear();
+        } else if (command.equals("listing")) {
+            binding.navigate(panel.selected(binding.target));
         } else if (command.equals("apply")) {
             try {
                 var seeds=Inputs.parse(binding.target.language(),panel.inputs());
@@ -107,6 +145,8 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
     }
 
     private void detach() {
+        query.cancel();
+        function.clear();
         Binding old = active;
         active = null;
         if (old != null) {
@@ -121,6 +161,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
     @Override public void dispose() {
         detach();
         tasks.shutdown();
+        tool.removeAction(analyze);
         tool.removeAction(selection);
         provider.removeFromTool();
         super.dispose();
@@ -187,7 +228,10 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
                     }
                 }
                 Snapshot snapshot = last;
-                update(() -> panel.showRun(snapshot));
+                update(() -> {
+                    panel.showRun(snapshot);
+                    function.overlay(target.revision(),target.space(),snapshot.steps());
+                });
             } catch (IOException | URISyntaxException | RuntimeException error) {
                 update(() -> panel.status("Stopped · " + error.getMessage()));
             }

@@ -24,7 +24,7 @@ BASE_JOBS = frozenset(
         "quality-gate",
     }
 )
-SUPPORTED = "2"
+SUPPORTED = "3"
 VERIFICATION_SUITES = (
     "entrypoints",
     "core",
@@ -89,6 +89,7 @@ def expected_counts(config):
             **encodings,
             "semantics": tests["semantics"],
             "port-review": 2,
+            "analysis": 6,
             **semantic,
         },
         "rust-tests": rust,
@@ -185,6 +186,11 @@ def detect(paths: list[Path]) -> Stage:
             or path.parts[0] == "extension"
         ):
             languages.add("java")
+    if (
+        Path("extension/src/main/java/ghidrarax/infrastructure/analysis/FunctionReader.java")
+        in paths
+    ):
+        return Stage("3", languages)
     if Path("extension/src/main/java/ghidrarax/infrastructure/guest/PcodeGuest.java") in paths:
         return Stage("2", languages)
     if {"rax-ui", "rax-worker"} <= packages and "java" in languages:

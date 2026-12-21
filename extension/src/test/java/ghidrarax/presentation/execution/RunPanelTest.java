@@ -66,6 +66,32 @@ public final class RunPanelTest {
             assertTrue(view.details().isEmpty());
         });
     }
+    @Test public void localSourceSelectionIsSeparateFromListing() throws Exception {
+        SwingUtilities.invokeAndWait(()->{
+            var commands=new ArrayList<String>();
+            var panel=new RunPanel(commands::add);
+            var input=new Input(32,List.of(116,4),List.of());
+            var producer=new Step(11,input,new Change(32,"rust_port","compare",List.of()));
+            var branch=new Step(12,input,new Change(38,"ghidra","jz",List.of()));
+            var proof=new Note(12,11L,"ZF",true,List.of(),1,List.of("ZF"));
+            var old=new Step(10,input,new Change(32,"ghidra","noop",List.of()));
+            var sample=new Snapshot(3,12,2,"Paused",38,List.of(old,producer,branch),List.of(proof));
+            panel.showRun(sample);
+            var actions=tree(panel).stream().filter(AbstractButton.class::isInstance)
+                .map(AbstractButton.class::cast).toList();
+            var from=actions.stream().filter(b->"source".equals(b.getName())).findFirst();
+            assertTrue(from.isPresent(),"source control");
+            from.orElseThrow().doClick(0);
+            assertTrue(panel.details().contains("compare"));
+            assertTrue(commands.isEmpty());
+            actions.stream().filter(b->"listing".equals(b.getName())).findFirst().orElseThrow().doClick(0);
+            assertEquals(List.of("listing"),commands);
+            assertFalse(from.orElseThrow().isEnabled());
+            panel.showRun(new Snapshot(3,12,2,"Paused",38,List.of(branch),List.of(proof)));
+            assertFalse(from.orElseThrow().isEnabled());
+        });
+    }
+
     @Test public void conditionUsesReadSetAndConfirmedProducer() throws Exception {
         SwingUtilities.invokeAndWait(()->{
             var panel=new RunPanel(command -> {});

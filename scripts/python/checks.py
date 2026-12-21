@@ -10,6 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import (
+    analysis,
     architecture,
     ghidra,
     integration,
@@ -147,6 +148,7 @@ def verify(name):
             "port-review": review(),
             "semantics": suite("semantics"),
             **product.cargo_tests(semantic=True),
+            "analysis": analysis.verify(),
         }
     if name == "lint":
         return lint.check()

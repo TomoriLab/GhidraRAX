@@ -1,5 +1,12 @@
 use rax_analysis::*;
 
+fn report(guest: &str, feature: &str, score: Score, cases: u64) {
+    println!(
+        "RAX_ANALYSIS {guest} {feature} {} {} {} {} {} {} {cases}",
+        score.tp, score.fp, score.missed, score.tn, score.incomplete, score.negative_errors
+    );
+}
+
 fn id(sequence: u64) -> StepRef {
     StepRef {
         session: 4,
@@ -66,11 +73,13 @@ fn branches_keep_the_last_writing_step_and_all_assumptions() {
 #[test]
 fn exact_branch_corpus_per_architecture() {
     let mut results = std::collections::BTreeMap::<&str, Score>::new();
+    let mut totals = std::collections::BTreeMap::new();
     for line in include_str!("../../../tests/fixtures/branch-proofs.tsv")
         .lines()
         .skip(1)
     {
         let col: Vec<_> = line.split('\t').collect();
+        *totals.entry(col[0]).or_insert(0) += 1;
         let mut trace = FlowIndex::default();
         let seq = col[5].parse().unwrap();
         let producer = col[6].parse().unwrap();
@@ -96,7 +105,7 @@ fn exact_branch_corpus_per_architecture() {
     }
     assert_eq!(results.len(), 2);
     for (name, result) in results {
-        println!("{name} {result:?}");
+        report(name, "branch", result, totals[name]);
         assert!(result.exact());
         assert_eq!((result.tp, result.tn), (4, 2));
     }
@@ -235,11 +244,13 @@ fn invalid_sequence_and_unknown_sources_do_not_produce_a_branch() {
 #[test]
 fn report_string_and_field_precision_per_architecture() {
     let mut results = std::collections::BTreeMap::<(&str, &str), Score>::new();
+    let mut totals = std::collections::BTreeMap::new();
     for row in include_str!("../../../tests/fixtures/analysis-cases.tsv")
         .lines()
         .skip(1)
     {
         let col: Vec<_> = row.split('\t').collect();
+        *totals.entry((col[0], col[1])).or_insert(0) += 1;
         let expected = if col[3] == "-" {
             vec![]
         } else {
@@ -297,6 +308,6 @@ fn report_string_and_field_precision_per_architecture() {
     for ((guest, kind), score) in results {
         assert!(score.exact());
         assert_eq!(score.tn, 2);
-        println!("{guest} {kind} {score:?}");
+        report(guest, kind, score, totals[&(guest, kind)]);
     }
 }

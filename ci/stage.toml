@@ -1,4 +1,4 @@
-ci_gate_stage = "2"
+ci_gate_stage = "3"
 modules = ["rax-core", "rax-analysis", "rax-application", "rax-protocol", "rax-worker", "rax-ui", "extension"]
 languages = ["rust", "java"]
 required_jobs = ["preflight", "architecture", "license-check", "lint", "verification-tests", "semantic-checks", "rust-tests", "java-tests", "integration", "coverage", "package-smoke", "quality-gate"]
@@ -80,6 +80,7 @@ required_files = [
     "extension/gradle/wrapper/gradle-wrapper.properties",
     "extension/gradlew",
     "extension/settings.gradle",
+    "extension/src/main/java/ghidrarax/application/analysis/FunctionReport.java",
     "extension/src/main/java/ghidrarax/application/execution/Guest.java",
     "extension/src/main/java/ghidrarax/application/execution/Inputs.java",
     "extension/src/main/java/ghidrarax/application/execution/InstrumentedGuest.java",
@@ -91,12 +92,15 @@ required_files = [
     "extension/src/main/java/ghidrarax/bootstrap/GhidraRAXPlugin.java",
     "extension/src/main/java/ghidrarax/domain/session/ProgramRevision.java",
     "extension/src/main/java/ghidrarax/domain/value/Knowledge.java",
+    "extension/src/main/java/ghidrarax/infrastructure/analysis/FunctionReader.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/FixtureGuest.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/Observer.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/PcodeGuest.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/Frames.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/Messages.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/WorkerClient.java",
+    "extension/src/main/java/ghidrarax/presentation/analysis/FlowGraph.java",
+    "extension/src/main/java/ghidrarax/presentation/analysis/FunctionPanel.java",
     "extension/src/main/java/ghidrarax/presentation/execution/RunPanel.java",
     "licenses/unicorn/NOTICE.md",
     "licenses/unicorn/RELINK.md",
@@ -108,6 +112,7 @@ required_files = [
     "scripts/js/package.json",
     "scripts/python/__init__.py",
     "scripts/python/__main__.py",
+    "scripts/python/analysis.py",
     "scripts/python/architecture.py",
     "scripts/python/bootstrap.py",
     "scripts/python/cargo_red.py",
@@ -169,6 +174,7 @@ required_tests = [
     "extension/src/test/java/ghidrarax/infrastructure/guest/ObserverTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/ipc/TransportTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/ipc/WorkerFailureTest.java",
+    "extension/src/test/java/ghidrarax/presentation/analysis/FunctionPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/execution/RunPanelTest.java",
     "licenses/unicorn/COPYING.LESSER",
     "licenses/unicorn/COPYING.LIB-2.0",
@@ -199,6 +205,7 @@ required_tests = [
 ".cargo/ci.toml" = "f01c8bcb34d0a56ae0e4c2c55837dc02fdca61ac0c489de2b6a39b97e2851970"
 ".cargo/config.toml" = "c66e0a590f696babd299ad8cf05195f84cccf3c350b0dc5452cede4dafc672b3"
 "Cargo.lock" = "f2e95f353ae168e45e37ed1ceeda4279c8e7fe44e5679e2b6bea79382e5b75dc"
+"ci/analysis.toml" = "8807640afd2ef5e9b9ed7d5b33d6394ccbb337adeea604291a3ed0252c9cc666"
 "ci/architecture.toml" = "8d299a1a8ebea8811419070162dca1267832e6eeb999c3b162a7d69fd5c4f04a"
 "ci/red.toml" = "3ce7612eeaa9219c92494193c4a6283ea317bb188589ae7072310687b8ecc07d"
 "ci/third-party.toml" = "3f568136da0e82ce155c2f595f5f4a061d09420f0734b7d0a7feef1ce90720e8"
@@ -212,6 +219,8 @@ required_tests = [
 "licenses/unicorn/COPYING.LESSER" = "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
 "licenses/unicorn/COPYING.LIB-2.0" = "cc535c21133c895b56b374c8a1dc1eb948d99003ed2b47372069456b62f42b24"
 "rust-toolchain.toml" = "a28f5dcc5cbeb3fe45425efaf10a4bb1a46cd22b50af04328f394b39a3fd1636"
+"tests/fixtures/analysis-cases.tsv" = "0eae1d3c3fdfe28883d0b9d66fc5f10147d7328883501a7031351d115d385863"
+"tests/fixtures/branch-proofs.tsv" = "00ebe282e0ad99d263cbf4c84b94dc8193c8cdf17ac8740656f09f27f067d8d3"
 "tests/fixtures/history.json" = "807badb536b6d74fd41632383274594b997dd7cd09850bad25c028e81517a815"
 "tests/fixtures/smoke.toml" = "4eb975c62e645c229ae4def0d0d08fda633569949552def6cd8291fdb012a758"
 "tests/fixtures/step-values.csv" = "823ab87bed0dac1cd434500ceb6577fa71061fba43550990883abfefc5907ae3"
@@ -393,6 +402,7 @@ worker = [
 
 [java]
 sources = [
+    "extension/src/main/java/ghidrarax/application/analysis/FunctionReport.java",
     "extension/src/main/java/ghidrarax/application/execution/Guest.java",
     "extension/src/main/java/ghidrarax/application/execution/Inputs.java",
     "extension/src/main/java/ghidrarax/application/execution/InstrumentedGuest.java",
@@ -404,12 +414,15 @@ sources = [
     "extension/src/main/java/ghidrarax/bootstrap/GhidraRAXPlugin.java",
     "extension/src/main/java/ghidrarax/domain/session/ProgramRevision.java",
     "extension/src/main/java/ghidrarax/domain/value/Knowledge.java",
+    "extension/src/main/java/ghidrarax/infrastructure/analysis/FunctionReader.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/FixtureGuest.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/Observer.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/PcodeGuest.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/Frames.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/Messages.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/WorkerClient.java",
+    "extension/src/main/java/ghidrarax/presentation/analysis/FlowGraph.java",
+    "extension/src/main/java/ghidrarax/presentation/analysis/FunctionPanel.java",
     "extension/src/main/java/ghidrarax/presentation/execution/RunPanel.java",
 ]
 test_sources = [
@@ -422,6 +435,7 @@ test_sources = [
     "extension/src/test/java/ghidrarax/infrastructure/guest/ObserverTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/ipc/TransportTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/ipc/WorkerFailureTest.java",
+    "extension/src/test/java/ghidrarax/presentation/analysis/FunctionPanelTest.java",
     "extension/src/test/java/ghidrarax/presentation/execution/RunPanelTest.java",
 ]
 
@@ -445,6 +459,8 @@ test_sources = [
     "staleReadbackClearsPendingCredit",
     "eightArithmeticFormsAndLahf",
     "unregisteredFormStopsBeforeExecution",
+    "failedDecompilationStillAllowsReview",
+    "readsProgramFunctionsAndReferencesWithoutEdits",
 ]
 "ghidrarax.application.execution.BudgetTest" = [
     "elapsedBudgetDoesNotCommitTheNextRead",
@@ -483,8 +499,12 @@ test_sources = [
     "lateReceiptAfterRecoveryCannotPoisonTheNextReply",
     "rejectsWrongExecutionWitnesses",
 ]
+"ghidrarax.presentation.analysis.FunctionPanelTest" = [
+    "identifiesRepeatedEdgesInBothThemes",
+]
 "ghidrarax.presentation.execution.RunPanelTest" = [
     "rendersOnlyCommittedSteps",
+    "localSourceSelectionIsSeparateFromListing",
     "conditionUsesReadSetAndConfirmedProducer",
 ]
 
@@ -499,6 +519,7 @@ core = [
     "CoreTests.test_preflight_checks_versions_and_inputs_without_installing_rust",
     "CoreTests.test_instrumented_tests_must_match_the_stable_inventory",
     "CoreTests.test_full_stack_registers_each_module_and_host_gate",
+    "CoreTests.test_analysis_is_measured_separately_per_guest",
 ]
 architecture = [
     "BoundaryTests.test_real_rust_declarations_and_renames",

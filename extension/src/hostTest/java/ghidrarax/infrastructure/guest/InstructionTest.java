@@ -579,4 +579,124 @@ public final class InstructionTest {
             assertEquals(0,worker.status().confirmed());
         });
     }
+
+    @Test public void failedDecompilationStillAllowsReview() throws Exception {
+        check(X86,"31c090c3",List.of(),(program,target,guest,worker)->{
+            var start=program.getAddressFactory().getDefaultAddressSpace().getAddress(PC);
+            var body=new ghidra.program.model.address.AddressSet(start,start.add(3));
+            int tx=program.startTransaction("add call and type information");
+            try {
+                assertTrue(new ghidra.app.cmd.disassemble.DisassembleCommand(start,body,true)
+                    .applyTo(program,TaskMonitor.DUMMY));
+                var source=ghidra.program.model.symbol.SourceType.USER_DEFINED;
+                var functions=program.getFunctionManager();
+                var function=functions.createFunction("root",start,body,source);
+                function.addLocalVariable(new ghidra.program.model.listing.LocalVariableImpl("counter",
+                    ghidra.program.model.data.IntegerDataType.dataType,-16,program),source);
+                var caller=start.add(32);
+                var callee=start.add(48);
+                for (var address:List.of(caller,callee)) {
+                    functions.createFunction(address.equals(caller)?"outer":"inner",address,
+                        new ghidra.program.model.address.AddressSet(address),source);
+                }
+                var refs=program.getReferenceManager();
+                var call=ghidra.program.model.symbol.RefType.UNCONDITIONAL_CALL;
+                refs.addMemoryReference(caller,start,call,source,0);
+                refs.addMemoryReference(start,callee,call,source,1);
+                program.getListing().createData(start.add(64),ghidra.program.model.data.IntegerDataType.dataType);
+                refs.addMemoryReference(start.add(2),start.add(64),ghidra.program.model.symbol.RefType.DATA,source,1);
+                refs.addRegisterReference(start.add(2),0,program.getRegister("RAX"),
+                    ghidra.program.model.symbol.RefType.READ,source);
+                refs.addExternalReference(start.add(3),"demo","imported",null,source,0,call);
+            } finally {
+                program.endTransaction(tx,true);
+            }
+            var version=program.getModificationNumber();
+            var shortReport=new ghidrarax.infrastructure.analysis.FunctionReader(1,
+                ghidra.app.decompiler.DecompInterface::new).inspect(program,start,TaskMonitor.DUMMY);
+            assertEquals(1,shortReport.listing().size());
+            assertTrue(shortReport.status().contains("limit"));
+            for (var failure:List.of("open","timeout","exception","missing")) {
+                var reader=new ghidrarax.infrastructure.analysis.FunctionReader(99,
+                    ()->new ghidra.app.decompiler.DecompInterface() {
+                        @Override public boolean openProgram(ghidra.program.model.listing.Program input) {
+                            return !failure.equals("open");
+                        }
+
+                        @Override public String getLastMessage() { return "Unavailable"; }
+
+                        @Override public ghidra.app.decompiler.DecompileResults decompileFunction(
+                                ghidra.program.model.listing.Function function,int seconds,TaskMonitor monitor) {
+                            if (failure.equals("exception")) {
+                                throw new IllegalStateException("Decompiler process terminated");
+                            }
+                            if (failure.equals("missing")) {
+                                return null;
+                            }
+                            return new ghidra.app.decompiler.DecompileResults(function,function.getProgram().getLanguage(),
+                                function.getProgram().getCompilerSpec(),null,"Timeout",null,
+                                ghidra.app.decompiler.DecompileProcess.DisposeState.DISPOSED_ON_TIMEOUT);
+                        }
+                    });
+                var report=reader.inspect(program,start,TaskMonitor.DUMMY);
+                assertTrue(report.status().startsWith("Partial"),failure);
+                assertTrue(report.decompiled().isEmpty());
+                assertEquals(3,report.listing().size());
+                assertTrue(report.references().stream().anyMatch(s->s.contains("Caller outer")),
+                    report.references().toString());
+                assertTrue(report.references().stream().anyMatch(s->s.contains("Callee inner")),
+                    report.references().toString());
+                assertTrue(report.symbols().stream().anyMatch(s->s.contains("import ")),report.symbols().toString());
+                assertTrue(report.locals().getFirst().contains("counter"));
+                assertEquals(version,program.getModificationNumber());
+            }
+        });
+    }
+
+    @Test public void readsProgramFunctionsAndReferencesWithoutEdits() throws Exception {
+        for (String arch : List.of(ARM,X86)) {
+            String code=arch.equals(ARM) ? "0000004a1f2003d5c0035fd6" : "31c0740190c3";
+            check(arch,code,List.of(),(program,target,guest,worker)->{
+                var start=program.getAddressFactory().getDefaultAddressSpace().getAddress(PC);
+                var body=new ghidra.program.model.address.AddressSet(start,start.add(code.length()/2-1));
+                var data=start.add(64);
+                int tx=program.startTransaction("label test function");
+                try {
+                    assertTrue(new ghidra.app.cmd.disassemble.DisassembleCommand(start,body,true)
+                        .applyTo(program,TaskMonitor.DUMMY));
+                    var source=ghidra.program.model.symbol.SourceType.USER_DEFINED;
+                    var function=program.getFunctionManager().createFunction("sample",start,body,source);
+                    assertNotNull(function);
+                    program.getMemory().setBytes(data,"Mosaic\0".getBytes(StandardCharsets.US_ASCII));
+                    program.getListing().createData(data,ghidra.program.model.data.StringDataType.dataType,7);
+                    var refs=program.getReferenceManager();
+                    refs.addMemoryReference(start,data,ghidra.program.model.symbol.RefType.DATA,source,0);
+                    refs.addMemoryReference(start.add(48),start,ghidra.program.model.symbol.RefType.UNCONDITIONAL_CALL,source,0);
+                    program.getSymbolTable().addExternalEntryPoint(start);
+                } finally {
+                    program.endTransaction(tx,true);
+                }
+                long version=program.getModificationNumber();
+                var reader=new ghidrarax.infrastructure.analysis.FunctionReader();
+                var report=reader.inspect(program,start,TaskMonitor.DUMMY);
+                assertEquals("sample",report.name(),"real function");
+                assertEquals(PC,report.entry());
+                assertFalse(report.edges().isEmpty());
+                assertFalse(report.listing().getFirst().pcode().isEmpty());
+                assertTrue(report.references().stream().anyMatch(s->s.contains("→")));
+                assertTrue(report.references().stream().anyMatch(s->s.contains("←")));
+                assertTrue(report.strings().stream().anyMatch(s->s.contains("Mosaic")));
+                assertTrue(report.symbols().stream().anyMatch(s->s.contains("export")));
+                assertTrue(report.decompiled().contains("sample"),report.status());
+                var fallback=reader.inspect(program,start.add(32),TaskMonitor.DUMMY);
+                assertTrue(fallback.status().contains("No function"));
+                var cancelled=new ghidra.util.task.TaskMonitorAdapter(true);
+                cancelled.cancel();
+                var incomplete=reader.inspect(program,start,cancelled);
+                assertTrue(incomplete.status().contains("Partial"));
+                assertEquals(version,program.getModificationNumber());
+            });
+        }
+    }
+
 }

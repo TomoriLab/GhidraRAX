@@ -35,6 +35,10 @@ public final class RunPanel extends JPanel {
     private transient List<Note> notes = List.of();
     private final Steps rows = new Steps();
     private final JTable table = new JTable(rows);
+    private final JButton origin = new JButton("Source step");
+    private final JButton listing = new JButton("Go to Listing");
+    private transient int sourceRow = -1;
+    private transient long run;
     private final JToggleButton changed = new JToggleButton("Changes only");
 
     public RunPanel(Consumer<String> commands) {
@@ -70,7 +74,15 @@ public final class RunPanel extends JPanel {
         header.setName("history");
         header.setHorizontalAlignment(JToggleButton.LEADING);
         summary.add(header, BorderLayout.CENTER);
-        summary.add(changed, BorderLayout.EAST);
+        var review=new JPanel(new FlowLayout(FlowLayout.TRAILING,4,0));
+        origin.setName("source");
+        origin.addActionListener(event -> select(sourceRow));
+        listing.setName("listing");
+        listing.addActionListener(event -> commands.accept("listing"));
+        review.add(origin);
+        review.add(listing);
+        review.add(changed);
+        summary.add(review, BorderLayout.EAST);
         top.add(summary);
         add(top, BorderLayout.NORTH);
 
@@ -123,12 +135,32 @@ public final class RunPanel extends JPanel {
         return result.toString();
     }
 
+    public Location selected(Target target) {
+        Step step=rows.steps.get(table.getSelectedRow());
+        return new Location(target.session(),run,step.sequence(),target.program(),
+            target.revision(),target.space(),step.input().pc());
+    }
+
+    private void select(int index) {
+        table.setRowSelectionInterval(index,index);
+        table.scrollRectToVisible(table.getCellRect(index,0,true));
+    }
+
+    private void resetReview() {
+        listing.setEnabled(false);
+        origin.setText("Source step");
+        origin.setEnabled(false);
+        sourceRow=-1;
+    }
+
     private void detail() {
+        resetReview();
         int index = table.getSelectedRow();
         if (index < 0) {
             raw.setText("");
             return;
         }
+        listing.setEnabled(true);
         Step step = rows.steps.get(index);
         StringBuilder content = new StringBuilder(step.change().rule()).append("   ")
             .append(step.change().route()).append('\n');
@@ -147,6 +179,16 @@ public final class RunPanel extends JPanel {
             if (note.sequence()!=step.sequence()) {
                 continue;
             }
+            if (note.producer()!=null) {
+                for (int i=0;i<index;i++) {
+                    if (rows.steps.get(i).sequence()==note.producer()) {
+                        sourceRow=i;
+                        origin.setText("Source #" + note.producer());
+                        origin.setEnabled(true);
+                        break;
+                    }
+                }
+            }
             if (note.condition()!=null) {
                 content.append(note.condition()).append(note.taken() ? " · taken" : " · fallthrough")
                     .append(note.producer()==null ? " · entry" : " · from #" + note.producer())
@@ -162,13 +204,13 @@ public final class RunPanel extends JPanel {
 
     public void showRun(Snapshot snapshot) {
         header.setText("Run #" + snapshot.run() + "    " + snapshot.confirmed() + " confirmed");
+        run = snapshot.run();
         notes = snapshot.notes();
         rows.steps = snapshot.steps();
         rows.fireTableDataChanged();
         if (!rows.steps.isEmpty()) {
             int last = rows.steps.size()-1;
-            table.setRowSelectionInterval(last,last);
-            table.scrollRectToVisible(table.getCellRect(last,0,true));
+            select(last);
         }
         status(snapshot.state());
         next.setText("PC  " + hex(snapshot.pc()));
@@ -177,6 +219,7 @@ public final class RunPanel extends JPanel {
     public void status(String message) { status.setText(message); }
 
     public void clear() {
+        resetReview();
         inputs.setText("");
         notes = List.of();
         rows.steps = List.of();

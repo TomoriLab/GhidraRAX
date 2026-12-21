@@ -33,6 +33,45 @@ class CoreTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(CheckError):
                 policy.read_manifest(damaged)
 
+    def test_analysis_is_measured_separately_per_guest(self):
+        files = [
+            Path("extension/src/main/java/ghidrarax/infrastructure/analysis/FunctionReader.java")
+        ]
+        self.assertEqual(policy.detect(files).name, "3", "analysis stage")
+        cfg = toml(ROOT / "ci/stage.toml")
+        self.assertEqual(policy.expected_counts(cfg)["semantic-checks"]["analysis"], 6)
+        from scripts.python import analysis
+
+        lines = [
+            f"RAX_ANALYSIS {guest} {feature} {count} 0 0 2 0 0 {cases}"
+            for guest in ("x86-64", "AArch64")
+            for feature, count, cases in [
+                ("branch", 4, 6),
+                ("fields", 3 if guest == "x86-64" else 4, 4),
+                ("strings", 2, 4),
+            ]
+        ]
+        full = "\n".join(lines)
+        valid = analysis.scores(full)
+        self.assertEqual(len(valid), 6)
+        self.assertEqual(valid["x86-64.fields"]["tp"], 3)
+        self.assertEqual(valid["AArch64.branch"]["recall"], 1)
+        for damaged in (
+            "",
+            full + "\n" + lines[0],
+            full.replace(" 4 0 0 2", " 3 0 1 2", 1),
+            full.replace(" 4 0 0 2", " 4 1 0 2", 1),
+            full.replace(" 4 0 0 2", " 4 1 0 1", 1),
+            full.replace(" 2 0 0 6", " 2 1 0 6", 1),
+            full.replace(" 2 0 0 6", " 2 0 1 6", 1),
+            full.replace(" 2 0 0 6", " 2 0 0 5", 1),
+            full.replace("AArch64", "x86-64"),
+            full.replace("fields", "arithmetic"),
+            full.replace("branch", "branch broken"),
+        ):
+            with self.subTest(data=damaged), self.assertRaises(CheckError):
+                analysis.scores(damaged)
+
     def test_cargo_source_inventory(self):
         cfg = toml(ROOT / "ci/stage.toml")
         paths = [Path(p) for p in cfg["required_files"] + cfg["required_tests"]]

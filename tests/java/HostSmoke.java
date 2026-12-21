@@ -121,7 +121,14 @@ public final class HostSmoke {
         int tx = program.startTransaction("Create synthetic code");
         try {
             program.getMemory().createInitializedBlock(".text",address,0x100,(byte)0,TaskMonitor.DUMMY,false);
-            program.getMemory().setBytes(address,java.util.HexFormat.of().parseHex("0000004a1f2003d50000004a"));
+            program.getMemory().setBytes(address,java.util.HexFormat.of().parseHex("0000004a1f2003d50000004a1f2003d5c0035fd6"));
+            var body=new ghidra.program.model.address.AddressSet(address,address.add(19));
+            if (!new ghidra.app.cmd.disassemble.DisassembleCommand(address,body,true)
+                .applyTo(program,TaskMonitor.DUMMY)) {
+                throw new AssertionError("Synthetic function disassembly failed");
+            }
+            program.getFunctionManager().createFunction("Demo",address,body,
+                ghidra.program.model.symbol.SourceType.USER_DEFINED);
         } finally {
             program.endTransaction(tx,true);
         }
@@ -191,6 +198,24 @@ public final class HostSmoke {
             if (!route.contains("rust_port") || !route.contains("fold_xor/fold_xx_to_i")) {
                 throw new AssertionError("Missing native EOR " + route);
             }
+            edt(() -> {
+                var analyze=tool.getAllActions().stream().filter(item ->
+                    item.getName().equals("Analyze Function")).findFirst()
+                    .orElseThrow(()->new AssertionError("Missing function action"));
+                analyze.actionPerformed(new ListingActionContext(null,null,program,
+                    new ProgramLocation(program,address.add(4)),new ProgramSelection(),null));
+                return true;
+            });
+            await(panel,"functionTitle","Demo");
+            String overview=edt(()->((javax.swing.JTextArea)find(panel,"flowText")).getText());
+            if (!overview.contains("observed ×1") || !overview.contains("candidate")) {
+                throw new AssertionError("No observed edge in static graph "+overview);
+            }
+            click(panel,"listing");
+            if (!address.add(8).equals(edt(()->tool.address))) {
+                throw new AssertionError("Explicit Listing navigation failed " + tool.address);
+            }
+            tool.address=null;
             click(panel,"inspect");
             await(panel,"status","Inspector " + backend);
             System.out.println("RAX_FRAME " + backend);
@@ -211,6 +236,7 @@ public final class HostSmoke {
             await(panel,"status","Stopped ·");
             int edit = program.startTransaction("External edit");
             try {
+                program.getListing().clearCodeUnits(address,address.add(3),false);
                 program.getMemory().setByte(address,(byte)0x91);
             } finally {
                 program.endTransaction(edit,true);
