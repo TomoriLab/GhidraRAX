@@ -57,7 +57,15 @@ public final class Model {
             writes = List.copyOf(writes);
         }
     }
-    public record Step(long sequence, Input input, Change change) {}
+    public record Read(long address,int size) {}
+    public record Step(long sequence, Input input, Change change,List<Read> syntheticReads) {
+        public Step {
+            syntheticReads=List.copyOf(syntheticReads);
+        }
+        public Step(long sequence,Input input,Change change) {
+            this(sequence,input,change,List.of());
+        }
+    }
     public record Note(long sequence,Long producer,String condition,Boolean taken,
             List<String> assumptions,long visits,List<String> reads) {
         public Note { assumptions=List.copyOf(assumptions); reads=List.copyOf(reads); }

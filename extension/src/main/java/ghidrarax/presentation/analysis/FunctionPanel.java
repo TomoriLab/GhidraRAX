@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
+import javax.swing.JCheckBox;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
@@ -19,6 +20,10 @@ import javax.swing.JTextArea;
 public final class FunctionPanel extends JPanel {
     private static final long serialVersionUID=1L;
     private final JLabel title=new JLabel();
+    private final JCheckBox auto=new JCheckBox("Follow functions");
+    private final JCheckBox emulate=new JCheckBox("Short runs",true);
+    private final JTextArea trials=text("trials");
+    private final JLabel trialState=new JLabel();
     private final JTabbedPane tabs=new JTabbedPane();
     private final JTextArea listing=text("assembly");
     private final JTextArea source=text("decompiled");
@@ -38,13 +43,24 @@ public final class FunctionPanel extends JPanel {
         super(new BorderLayout(0,8));
         setBorder(BorderFactory.createEmptyBorder(8,8,8,8));
         title.setName("functionTitle");
-        add(title,BorderLayout.NORTH);
+        var toolbar=new JPanel(new BorderLayout());
+        var options=new JPanel();
+        auto.setName("autoAnalysis");
+        emulate.setName("shortRuns");
+        trialState.setName("trialState");
+        options.add(auto);
+        options.add(emulate);
+        toolbar.add(title,BorderLayout.CENTER);
+        toolbar.add(options,BorderLayout.EAST);
+        add(toolbar,BorderLayout.NORTH);
+        add(trialState,BorderLayout.SOUTH);
         tabs.addTab("Listing",new JScrollPane(listing));
         tabs.addTab("C",new JScrollPane(source));
         tabs.addTab("p-code",new JScrollPane(pcode));
         var flow=new JSplitPane(JSplitPane.VERTICAL_SPLIT,new JScrollPane(graph),new JScrollPane(edges));
         flow.setResizeWeight(0.7);
         tabs.addTab("Flow",flow);
+        tabs.addTab("Trials",new JScrollPane(trials));
         tabs.addTab("References",new JScrollPane(refs));
         tabs.addTab("Strings",new JScrollPane(strings));
         tabs.addTab("Symbols",new JScrollPane(symbols));
@@ -67,6 +83,14 @@ public final class FunctionPanel extends JPanel {
         area.setCaretPosition(0);
     }
 
+    public boolean automatic() {return auto.isSelected();}
+    public boolean dynamic() {return emulate.isSelected();}
+
+    public void trials(String label,String text) {
+        show(trials,text);
+        trialState.setText(label);
+    }
+
     public void clear() {
         trace=List.of();
         traceSpace="";
@@ -75,6 +99,7 @@ public final class FunctionPanel extends JPanel {
 
     public void begin() {
         report=null;
+        trials("","");
         title.setText("Use Analyze Function in the Listing or Decompiler.");
         tabs.setSelectedIndex(0);
         for (var area:List.of(listing,pcode,source,refs,symbols,strings,locals,edges)) {

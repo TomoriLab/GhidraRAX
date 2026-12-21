@@ -128,6 +128,18 @@ pub struct View {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Packet {
+    InspectMemory {
+        session: u64,
+        run: u64,
+    },
+    Findings {
+        lines: Vec<String>,
+        total: usize,
+    },
+    Prepare {
+        key: Key,
+        config: Box<crate::Configuration>,
+    },
     Inputs {
         session: u64,
         run: u64,
@@ -159,6 +171,7 @@ pub enum Packet {
     Decision {
         key: Key,
         step: Step,
+        synthetic_reads: Vec<(Hex, u8)>,
     },
     Observed {
         key: Key,

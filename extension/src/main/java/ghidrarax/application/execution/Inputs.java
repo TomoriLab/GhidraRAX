@@ -10,8 +10,8 @@ import java.util.Set;
 
 /** Convert explicitly supplied words to their canonical 64-bit storage. */
 public final class Inputs {
-    private static final Set<String> ARM=Set.of("X0","X1","X2","X30","SP");
-    private static final Set<String> X86=Set.of("RAX","RBX","RCX","RDI","RSP");
+    private static final Set<String> ARM=Set.of("X0","X1","X2","X3","X4","X5","X6","X7","X30","SP");
+    private static final Set<String> X86=Set.of("RAX","RBX","RCX","RDX","RDI","RSI","R8","R9","RSP");
     private static final Set<String> NZCV=Set.of("N","Z","C","V");
     private static final Set<String> FLAGS=Set.of("CF","ZF","PF","OF","SF","AF");
 
@@ -32,7 +32,7 @@ public final class Inputs {
             long value=parts[1].startsWith("0X") ? Long.parseUnsignedLong(parts[1].substring(2),16)
                 : Long.parseUnsignedLong(parts[1]);
             boolean flag=(arm ? NZCV : FLAGS).contains(name);
-            if (name.matches(arm ? "W(0|1|2|30)" : "E(AX|BX|CX|DI|SP)")) {
+            if (name.matches(arm ? "W([0-7]|30)" : "E(AX|BX|CX|DX|DI|SI|SP)")) {
                 if ((value >>> 32)!=0) {
                     throw new IllegalArgumentException("Input exceeds 32 bits");
                 }

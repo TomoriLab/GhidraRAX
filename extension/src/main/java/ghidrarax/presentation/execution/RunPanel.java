@@ -230,6 +230,8 @@ public final class RunPanel extends JPanel {
         status("Select a contiguous instruction range in the Listing.");
     }
 
+    public void setInputs(String text) {inputs.setText(text);}
+
     public String inputs() { return inputs.getText(); }
 
     public String details() { return raw.getText(); }

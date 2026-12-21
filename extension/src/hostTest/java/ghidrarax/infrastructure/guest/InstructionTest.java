@@ -15,6 +15,7 @@ import ghidrarax.infrastructure.ipc.WorkerClient;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import ghidrarax.application.cpu.CpuImage;
 import java.nio.file.Path;
 import java.util.HexFormat;
 import java.util.List;
@@ -580,6 +581,248 @@ public final class InstructionTest {
         });
     }
 
+    @Test public void rejectsSparseOrReorderedEntryPointsAndCancelledDiscovery() throws Exception {
+        check(X86,"90909090",List.of(),(program,target,guest,worker)->{
+            var address=program.getAddressFactory().getDefaultAddressSpace().getAddress(PC);
+            var body=new ghidra.program.model.address.AddressSet(address,address.add(3));
+            body.add(address.add(8));
+            assertThrows(IllegalArgumentException.class,()->Scope.selection(body,false));
+            var monitor=new ghidra.util.task.TaskMonitorAdapter(true);
+            monitor.cancel();
+            assertThrows(IllegalArgumentException.class,()->Scope.block(program,address,monitor));
+            int transaction=program.startTransaction("non-leading entry");
+            try {
+                program.getFunctionManager().createFunction("reordered",address.add(8),body,
+                    ghidra.program.model.symbol.SourceType.USER_DEFINED);
+            } finally {
+                program.endTransaction(transaction,true);
+            }
+            assertThrows(IllegalArgumentException.class,()->Scope.function(program,address));
+        });
+    }
+
+    @Test public void compilerStorageMustAgreeWithTheSelectedConvention() throws Exception {
+        for (String id:List.of(X86,ARM)) {
+            var language=DefaultLanguageService.getLanguageService().getLanguage(new LanguageID(id));
+            for (String compiler:List.of(id.equals(X86)?"gcc":"default","windows")) {
+                var spec=language.getCompilerSpecByID(new ghidra.program.model.lang.CompilerSpecID(compiler));
+                var program=new ProgramDB("ABI",language,spec,this);
+                try {
+                    var address=language.getDefaultSpace().getAddress(PC);
+                    int transaction=program.startTransaction("create entry");
+                    try {
+                        program.getMemory().createInitializedBlock("text",address,64,(byte)0,TaskMonitor.DUMMY,false);
+                        var entry=program.getFunctionManager().createFunction("entry",address,
+                            new ghidra.program.model.address.AddressSet(address),
+                            ghidra.program.model.symbol.SourceType.USER_DEFINED);
+                        var model=new Convention();
+                        entry.setCallingConvention(spec.getDefaultCallingConvention().getName());
+                        assertEquals(compiler.equals("windows")?"Explicit inputs":id.equals(X86)?
+                            "System V AMD64":"AAPCS64",model.read(entry).name(),"actual compiler locations");
+                        entry.setVarArgs(true);
+                        assertEquals("Explicit inputs",model.read(entry).name());
+                        entry.setVarArgs(false);
+                        entry.setCustomVariableStorage(true);
+                        assertEquals("Explicit inputs",model.read(entry).name());
+                        entry.setCustomVariableStorage(false);
+                        if (compiler.equals("gcc")) {
+                            entry.setCallingConvention("MSABI");
+                            assertEquals("Explicit inputs",model.read(entry).name());
+                        }
+                    } finally {
+                        program.endTransaction(transaction,true);
+                    }
+                } finally {
+                    program.release(this);
+                }
+            }
+        }
+    }
+
+    @Test public void restoresStackStateAndMaskOnANewRun() throws Exception {
+        for (var arch:List.of(X86,ARM)) {
+            var code=arch.equals(ARM)?"e00700b9e10740b91f2003d5":"894424048b4c240490";
+            var source=arch.equals(ARM)?"X0":"RAX";
+            var other=arch.equals(ARM)?"X2":"RBX";
+            var partial=new Cell(other,3,64,1,1,
+                List.of(new Range(1,1,"arch_undefined"),new Range(2,62,"missing_input")));
+            var seeds=List.of(Cell.constant(source,64,0x434241L),partial);
+            check(arch,code,seeds,(program,target,original,worker)->{
+                var initial=CpuImage.initial(target,seeds);
+                var guest=new PcodeGuest(program,target,initial);
+                var host=new Session(target,worker,guest);
+                worker.inputs(seeds);
+                var ready=worker.prepare(initial);
+                var baseline=guest.image();
+                assertEquals("manual",baseline.sources().get(source),"seed provenance");
+                host.execute("step",1,()->false);
+                var snapshot=guest.image();
+                assertEquals(PC+4,snapshot.pc());
+                assertEquals(initial.regions(),snapshot.regions());
+                assertTrue(snapshot.cells().contains(partial));
+                assertTrue(snapshot.cells().stream().anyMatch(v->v.name().startsWith("ram@")));
+                var expected=host.execute("step",1,()->false);
+                var after=guest.image();
+                var next=worker.prepare(snapshot);
+                assertEquals(ready.run()+1,next.run());
+                assertEquals(0,next.confirmed());
+                assertEquals(PC+4,next.pc());
+                var clone=new PcodeGuest(program,target,snapshot);
+                assertEquals(snapshot,clone.image());
+                var replay=new Session(target,worker,clone).execute("step",1,()->false);
+                assertEquals(expected.steps().getLast().change(),replay.steps().getFirst().change());
+                assertEquals(after,clone.image());
+                assertEquals(PC,baseline.pc());
+                assertEquals(PC+4,snapshot.pc());
+            });
+        }
+    }
+
+    @Test public void automaticTrialsCannotMoveTheManualExecution() throws Exception {
+        check(ARM,"400000341f2003d5c0035fd6",List.of(),(program,target,guest,worker)->{
+            var address=program.getAddressFactory().getDefaultAddressSpace().getAddress(PC);
+            var body=new ghidra.program.model.address.AddressSet(address,address.add(11));
+            int tx=program.startTransaction("create branch fixture");
+            try {
+                assertTrue(new ghidra.app.cmd.disassemble.DisassembleCommand(address,body,true)
+                    .applyTo(program,TaskMonitor.DUMMY));
+                var function=program.getFunctionManager().createFunction("branch_trial",address,body,
+                    ghidra.program.model.symbol.SourceType.USER_DEFINED);
+                function.setCallingConvention(program.getCompilerSpec().getDefaultCallingConvention().getName());
+            } finally {
+                program.endTransaction(tx,true);
+            }
+            var before=worker.status();
+            var trials=new ghidrarax.infrastructure.analysis.TrialRunner(
+                ()->new WorkerClient(BINARY,metadata,unused->{},unused->{}));
+            for (long input:List.of(0L,1L)) {
+                var result=trials.run("test",program,address,input,TaskMonitor.DUMMY);
+                assertTrue(result.complete(),result.text());
+                assertTrue(result.text().contains(input==0?"2 steps":"3 steps"),result.text());
+                assertTrue(result.text().contains("X0 (inferred)"),result.text());
+                assertTrue(result.text().contains("X0 = "+(input==0)),result.text());
+            }
+            var cancelled=new ghidra.util.task.TaskMonitorAdapter(true);
+            cancelled.cancel();
+            assertFalse(trials.run("test",program,address,1,cancelled).complete());
+            assertFalse(trials.run("test",program,address.add(32),0,TaskMonitor.DUMMY).complete());
+            assertEquals(before,worker.status());
+        });
+    }
+
+    @Test public void builtinLimitPausesBeforeTheCall() throws Exception {
+        check(ARM,"080000941f2003d5",List.of(),(program,target,original,worker)->{
+            var values=new java.util.ArrayList<Cell>();
+            values.add(Cell.constant("X0",64,0x70000000L));
+            for (int i=0;i<32;i++) {
+                var name=String.format(java.util.Locale.ROOT,"ram@%016x",0x70000000L+8L*i);
+                values.add(Cell.constant(name,64,-1));
+            }
+            var base=CpuImage.initial(target,values);
+            var frame=new CpuImage(PC,base.cells(),base.regions(),
+                List.of(new CpuImage.Call(PC+32,"strlen",null)),base.sources(),true,true,base.limit());
+            worker.prepare(frame);
+            var guest=new PcodeGuest(program,target,frame);
+            var before=guest.image();
+            assertThrows(IOException.class,()->new Session(target,worker,guest).execute("run",1,()->false));
+            assertEquals("Paused",worker.status().state(),"limit is resumable");
+            assertEquals(before,guest.image());
+            assertEquals(0,worker.status().confirmed());
+        });
+    }
+
+    @Test public void guestRuntimeObservesOnlyBytesReadThroughTheTerminator() throws Exception {
+        for (String arch:List.of(X86,ARM)) {
+            String code=arch.equals(ARM)?"080000941f2003d5":"e81b00000090";
+            check(arch,code,List.of(),(program,target,original,worker)->{
+                var base=CpuImage.initial(target,List.of(
+                    Cell.constant(arch.equals(X86)?"RDI":"X0",64,0x70000010L),
+                    Cell.constant("ram@0000000070000010",64,0x9988004544434241L)));
+                var image=new CpuImage(PC,base.cells(),base.regions(),
+                    List.of(new CpuImage.Call(PC+32,"strlen",null)),base.sources(),true,true,base.limit());
+                worker.prepare(image);
+                var guest=new PcodeGuest(program,target,image);
+                var control=new Session(target,worker,guest);
+                var result=control.execute("step",1,()->false);
+                assertEquals(1,result.confirmed());
+                assertEquals(5,result.steps().getFirst().change().writes().getLast().bits());
+                assertEquals(List.of("ram@0000000070000010"),guest.effects().loads(),"read plan");
+                assertEquals(6,guest.effects().touches().getFirst().size());
+                assertTrue(result.notes().getFirst().assumptions().contains("strlen (builtin)"));
+            });
+        }
+    }
+
+    @Test public void rejectsUnsupportedOrPartialStubsBeforeGuestMutation() throws Exception {
+        for (var arch:List.of(X86,ARM)) {
+            var code=arch.equals(ARM)?"080000941f2003d5":"e81b00000090";
+            check(arch,code,List.of(),(program,target,original,worker)->{
+                var base=CpuImage.initial(target,List.of());
+                for (int i=0;i<3;i++) {
+                    var first=new CpuImage.Patch(0x70000008,4,0x44434241);
+                    var bad=new CpuImage.Patch(0x9000,1,1);
+                    var stub=i==0?null:new CpuImage.Stub(9,i==1?List.of(first,bad):
+                        List.of(first,new CpuImage.Patch(0x7000000c,1,0)));
+                    var image=new CpuImage(PC,base.cells(),base.regions(),
+                        List.of(new CpuImage.Call(PC+32,"replacement",stub)),base.sources(),true,true,base.limit());
+                    worker.prepare(image);
+                    var guest=new PcodeGuest(program,target,image);
+                    var host=new Session(target,worker,guest);
+                    var entry=guest.image();
+                    if (i<2) {
+                        assertThrows(IOException.class,()->host.execute("step",1,()->false),"stop external");
+                        assertEquals(0,worker.status().confirmed());
+                        assertEquals(entry,guest.image());
+                        assertEquals(PC,guest.pc());
+                    } else {
+                        var after=host.execute("step",1,()->false);
+                        assertEquals(1,after.confirmed());
+                        assertEquals("stub.replacement",after.steps().getFirst().change().rule());
+                        assertTrue(after.notes().getFirst().assumptions().contains("replacement (stub)"));
+                        assertEquals(arch.equals(X86)?PC+5:PC+4,after.pc());
+                        assertTrue(guest.image().cells().contains(new Cell("ram@0000000070000008",
+                            1,32,0x44434241,0xffffffffL,List.of())));
+                        assertEquals(0,guest.effects().executions());
+                        assertTrue(worker.memory().contains("ABCD"),"visible string");
+                        assertTrue(worker.memory().contains("replacement (stub)"));
+                    }
+                }
+            });
+        }
+    }
+
+    @Test public void watchesStopAtDurableBoundariesOnBothGuests() throws Exception {
+        for (var arch:List.of(ARM,X86)) {
+            var code=arch.equals(ARM)?"e00700b9e10740b91f2003d5":"894424048b4c240490";
+            var seeds=List.of(Cell.constant(arch.equals(ARM)?"X0":"RAX",64,0x11223344));
+            check(arch,code,seeds,(program,target,guest,worker)->{
+                var watch=new ghidrarax.application.cpu.Watches(List.of(
+                    new ghidrarax.application.cpu.Watches.Rule(target.space(),PC,1,
+                        ghidrarax.application.cpu.Watches.Action.EXECUTE,true),
+                    new ghidrarax.application.cpu.Watches.Rule(target.space(),0x70000007,1,
+                        ghidrarax.application.cpu.Watches.Action.WRITE,true),
+                    new ghidrarax.application.cpu.Watches.Rule(target.space(),0x70000004,4,
+                        ghidrarax.application.cpu.Watches.Action.READ,true)));
+                var host=new Session(target,worker,guest);
+                for (int i=0;i<=3;i++) {
+                    var snapshot=host.execute("run",8,()->false,watch);
+                    assertEquals(i,snapshot.confirmed(),"watch boundary");
+                    assertEquals(Math.min(i+1,3),watch.hits().size());
+                    assertEquals(i==3?"Stopped(Complete)":"Paused",snapshot.state());
+                    assertEquals(i==3?target.end():PC+i*4,guest.pc());
+                }
+                assertEquals(PC,watch.hits().getFirst().pc());
+                assertEquals(1,watch.hits().get(1).sequence());
+                assertEquals(4,watch.hits().get(2).size());
+                var watched=worker.status().steps();
+                host.execute("reset",1,()->false,watch);
+                assertTrue(watch.hits().isEmpty());
+                var ordinary=host.execute("run",8,()->false);
+                assertEquals(watched,ordinary.steps());
+            });
+        }
+    }
+
     @Test public void failedDecompilationStillAllowsReview() throws Exception {
         check(X86,"31c090c3",List.of(),(program,target,guest,worker)->{
             var start=program.getAddressFactory().getDefaultAddressSpace().getAddress(PC);
@@ -612,6 +855,8 @@ public final class InstructionTest {
                 program.endTransaction(tx,true);
             }
             var version=program.getModificationNumber();
+            var scope=Scope.function(program,start);
+            assertTrue(scope.calls().stream().anyMatch(c->c.name().equals("inner")));
             var shortReport=new ghidrarax.infrastructure.analysis.FunctionReader(1,
                 ghidra.app.decompiler.DecompInterface::new).inspect(program,start,TaskMonitor.DUMMY);
             assertEquals(1,shortReport.listing().size());

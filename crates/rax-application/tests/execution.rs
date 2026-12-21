@@ -154,6 +154,16 @@ fn failed_save_blocks_progress_until_rollback_is_confirmed() {
     s.request(k, Command::Run).unwrap();
     let batch = steps(&mut s, k, 2);
     assert_eq!(s.save(batch.clone()), Err(Rejection::Storage));
+    let config = Configuration {
+        pc: 0x1000,
+        memory_limit: 4096,
+        regions: vec![],
+        calls: vec![],
+        sources: vec![],
+        user_mode: true,
+        function: false,
+    };
+    assert_eq!(s.prepare(key(7), config), Err(Rejection::Recovering));
     assert!(s.records(16).is_empty());
     assert_eq!(s.status().confirmed, 0);
     assert_eq!(
@@ -414,4 +424,34 @@ fn repository_errors_do_not_publish_a_tentative_state() {
     assert_eq!(s.invalidate(), Err(Rejection::Storage));
     assert_eq!(s.status().state, State::Invalidated);
     assert!(s.records(16).is_empty());
+}
+
+#[test]
+fn history_limit_counts_staged_and_previous_runs_without_overwrite() {
+    let mut host = Service::with_history_limit(target(), 16, Store::default(), 2).unwrap();
+    let k = key(1);
+    host.request(k, Command::Run).unwrap();
+    let batch = steps(&mut host, k, 2);
+    assert_eq!(
+        host.decide(k, 3, input(0x1008)),
+        Err(Rejection::Stopped(Stop::Limit)),
+        "session history limit"
+    );
+    host.save(batch).unwrap();
+    host.end(k, Stop::Limit).unwrap();
+    host.request(key(2), Command::Rerun).unwrap();
+    let newer = Key { run: 17, ..key(2) };
+    assert_eq!(
+        host.decide(newer, 1, input(0x1000)),
+        Err(Rejection::Stopped(Stop::Limit))
+    );
+    assert_eq!(host.records(16).len(), 2);
+    let foreign = Target {
+        program: String::new(),
+        ..target()
+    };
+    assert!(Service::with_history_limit(foreign, 3, Store::default(), 12).is_err());
+    for bound in [0, 100_001] {
+        assert!(Service::with_history_limit(target(), 3, Store::default(), bound).is_err());
+    }
 }

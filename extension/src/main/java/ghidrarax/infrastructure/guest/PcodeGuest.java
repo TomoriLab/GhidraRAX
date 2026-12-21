@@ -12,6 +12,7 @@ import ghidra.program.model.lang.UnknownInstructionException;
 import ghidra.util.exception.UsrException;
 import ghidra.program.model.listing.Program;
 import ghidrarax.application.execution.InstrumentedGuest;
+import ghidrarax.application.cpu.CpuImage;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
@@ -26,7 +27,8 @@ import java.util.stream.IntStream;
 /** A single-instruction emulator is rebuilt from immutable guest checkpoints.
  * Program memory is read only. Failed instructions cannot publish partial stores. */
 public final class PcodeGuest implements InstrumentedGuest {
-    private record State(long pc, List<Cell> cells) {}
+    private record State(long pc,List<Cell> cells,Map<String,String> sources) {}
+    private final CpuImage configuration;
 
     private static final Map<String,String> FLAGS=Map.of("N","NG","Z","ZR","C","CY","V","OV");
     private final Program program;
@@ -39,6 +41,11 @@ public final class PcodeGuest implements InstrumentedGuest {
     private Effects effects;
 
     public PcodeGuest(Program program, Target target, List<Cell> seeds) {
+        this(program,target,CpuImage.initial(target,seeds));
+    }
+
+    public PcodeGuest(Program program,Target target,CpuImage image) {
+        configuration=image;
         this.program=program;
         this.target=target;
         arm=target.language().equals("AARCH64:LE:64:v8A");
@@ -48,11 +55,16 @@ public final class PcodeGuest implements InstrumentedGuest {
         for (String name : arm ? List.of("X0","X1","X2","X30") : List.of("RAX","RBX","RCX","RDI")) {
             cells.put(name,new Cell(name,0,64,0,0,List.of(new Range(0,64,"missing_input"))));
         }
-        for (Cell seed : seeds) {
+        for (Cell seed : image.cells()) {
             cells.put(seed.name(),seed);
         }
-        initial=new State(target.start(),List.copyOf(cells.values()));
+        initial=new State(image.pc(),List.copyOf(cells.values()),image.sources());
         reset();
+    }
+
+    public CpuImage image() {
+        return new CpuImage(saved.pc,saved.cells,configuration.regions(),configuration.calls(),
+            saved.sources,configuration.userMode(),configuration.function(),configuration.limit());
     }
 
     @Override public long pc() { return current.pc; }
@@ -175,8 +187,15 @@ public final class PcodeGuest implements InstrumentedGuest {
                 observer.verifyLength(step.input().code().size());
             }
             case "rust_port", "synthesized" -> {
+                for (var read:step.syntheticReads()) {
+                    var bytes=thread.getState().inspectConcrete(address(read.address()),read.size());
+                    observer.appliedLoad(read.address(),bytes);
+                }
                 for (Cell write : delta.writes()) {
                     put(thread,write);
+                    if (memory(write)) {
+                        observer.appliedStore(write);
+                    }
                 }
                 thread.overrideCounter(address(delta.nextPc()));
             }
@@ -214,9 +233,15 @@ public final class PcodeGuest implements InstrumentedGuest {
         }
         observer.verify(original,cells);
         var next=thread.getCounter().getOffset();
-        current=new State(next,List.copyOf(cells.values()));
+        var sources=new LinkedHashMap<>(current.sources);
+        for (Cell write:observed) {
+            sources.put(write.name(),delta.rule().startsWith("stub.")?"stub":
+                delta.rule().startsWith("builtin.")?"builtin":"checkpoint");
+        }
+        current=new State(next,List.copyOf(cells.values()),Map.copyOf(sources));
         writes.add("PC");
         effects=observer.applied(writes);
-        return new Step(step.sequence(),step.input(),new Change(next,delta.route(),delta.rule(),observed));
+        return new Step(step.sequence(),step.input(),new Change(next,delta.route(),delta.rule(),observed),
+            step.syntheticReads());
     }
 }

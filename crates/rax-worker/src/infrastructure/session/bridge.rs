@@ -111,6 +111,46 @@ fn encode_cell(data: &app::Cell) -> wire::Cell {
         },
     }
 }
+pub fn config(value: wire::Configuration) -> app::Configuration {
+    app::Configuration {
+        pc: value.pc.0,
+        memory_limit: value.memory_limit,
+        regions: value
+            .regions
+            .into_iter()
+            .map(|r| app::Mapping {
+                base: r.base.0,
+                size: r.size,
+                read: r.read,
+                write: r.write,
+            })
+            .collect(),
+        calls: value
+            .calls
+            .into_iter()
+            .map(|c| app::Call {
+                address: c.address.0,
+                name: c.name,
+                stub: c.stub.map(|s| app::Stub {
+                    result: s.result.0,
+                    writes: s
+                        .writes
+                        .into_iter()
+                        .map(|w| app::Patch {
+                            address: w.address.0,
+                            size: w.size,
+                            bits: w.bits.0,
+                        })
+                        .collect(),
+                }),
+            })
+            .collect(),
+        sources: value.sources,
+        user_mode: value.user_mode,
+        function: value.function,
+    }
+}
+
 pub fn input(value: wire::Input) -> app::Outcome<app::Input> {
     Ok(app::Input {
         pc: value.pc.0,

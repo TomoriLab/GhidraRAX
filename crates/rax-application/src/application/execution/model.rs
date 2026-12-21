@@ -56,7 +56,46 @@ pub struct Status {
     pub confirmed: u64,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Configuration {
+    pub pc: u64,
+    pub memory_limit: u64,
+    pub regions: Vec<crate::Mapping>,
+    pub calls: Vec<crate::Call>,
+    pub sources: Vec<(String, String)>,
+    pub user_mode: bool,
+    pub function: bool,
+}
+
+impl Configuration {
+    pub(super) fn validate(&self, target: &Target) -> Outcome<rax_core::Policy> {
+        let code = target.start..target.end;
+        let mut addresses = std::collections::BTreeSet::new();
+        if !code.contains(&self.pc)
+            || (!self.function && !self.calls.is_empty())
+            || self.calls.iter().any(|c| !addresses.insert(c.address))
+            || self.sources.iter().any(|(_, origin)| {
+                !matches!(
+                    origin.as_str(),
+                    "manual" | "checkpoint" | "abi" | "inferred" | "stub" | "builtin"
+                )
+            })
+        {
+            return Err(Rejection::Invalid);
+        }
+        let memory =
+            rax_core::MemoryMap::new(self.regions.clone(), code.clone(), self.memory_limit)
+                .map_err(|_| Rejection::Invalid)?;
+        Ok(rax_core::Policy {
+            memory,
+            function: self.function.then_some(code),
+            calls: self.calls.clone(),
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Update {
+    Prepare(Key, Box<Configuration>),
     Request(Key, Command),
     Save(Batch),
     Stopped(Stop),

@@ -4,13 +4,16 @@
 
 mod domain {
     pub mod execution {
+        pub mod memory;
         pub mod session;
     }
 
     pub mod instruction {
         mod arm;
+        mod builtins;
         pub mod contracts;
         pub mod cpu;
+        pub mod foreign;
         pub mod qemu;
         mod unicorn;
         mod x86;
@@ -22,6 +25,7 @@ mod domain {
     }
 }
 
+pub use domain::execution::memory::{Mapping, MemoryMap};
 pub use domain::execution::session::{Command, ExecutionSession, RunId, SessionError, State, Stop};
 pub use domain::instruction::contracts::{
     Architecture, Contract, Destination, FlagEffect, PORTS, contract,
@@ -29,6 +33,7 @@ pub use domain::instruction::contracts::{
 pub use domain::instruction::cpu::{
     Cell, Change, Computation, HostEffects, Input, Route, calculate,
 };
+pub use domain::instruction::foreign::{Call, Patch, Policy, Stub};
 use domain::instruction::qemu;
 use domain::value::masked as value;
 pub use domain::value::masked::{Cause, MaskedValue, UnknownRange, UpperBits, ValueError};

@@ -30,6 +30,11 @@ SEMANTIC_SUITES = (
     "arithmetic",
     "provenance",
     "evidence",
+    "runtime",
+    "reconstruction",
+    "sandbox",
+    "configuration",
+    "prepare",
 )
 DISPLAY_UNIT = "display"
 ALLOWED_EXTERNAL = {"rax-ui": {"gpui", "gpui_platform"}, "rax-protocol": {"serde", "serde_json"}}

@@ -98,6 +98,74 @@ public final class HostSmoke {
             edt(() -> ((JLabel)find(panel,"status")).getText()));
     }
 
+    private static void action(Tool tool,ProgramDB program,Address address,String name) throws Exception {
+        edt(()->{
+            var item=tool.getAllActions().stream().filter(candidate->candidate.getName().equals(name))
+                .findFirst().orElseThrow(()->new AssertionError("Missing host action "+name));
+            item.actionPerformed(new ListingActionContext(null,null,program,
+                new ProgramLocation(program,address),new ProgramSelection(address,address.add(11)),null));
+            return true;
+        });
+    }
+
+    private static void checkSessions(Tool tool,ProgramDB program,Address address) throws Exception {
+        action(tool,program,address.add(48),"Emulate Function");
+        var panel=edt(()->tool.getComponentProvider("GhidraRAX").getComponent());
+        await(panel,"status","No function");
+        click(panel,"switch");
+        action(tool,program,address,"Emulate Function");
+        await(panel,"cpuStatus","AAPCS64");
+        edt(()->{
+            ((javax.swing.JTextField)find(panel,"arguments")).setText("0x11 3");
+            ((javax.swing.JTextArea)find(panel,"watches")).setText("x 0x401004 1 stop");
+            ((javax.swing.JTextArea)find(panel,"mappings")).setText("0x5000 256 rw 5465737400");
+            return true;
+        });
+        click(panel,"configure");
+        await(panel,"cpuStatus","Inputs applied");
+        click(panel,"arm");
+        await(panel,"cpuStatus","Watches updated");
+        click(panel,"run");
+        await(panel,"next","0000000000401004");
+        await(panel,"cpuStatus","Paused");
+        click(panel,"checkpoint");
+        await(panel,"cpuStatus","Saved #1");
+        click(panel,"run");
+        await(panel,"status","Stopped(Complete)");
+        click(panel,"compare");
+        await(panel,"cpuStatus","Compared #1");
+        var changes=edt(()->((javax.swing.JTextArea)find(panel,"cpuDetail")).getText());
+        if (!changes.contains("401004") || !changes.contains("401014")) {
+            throw new AssertionError("Checkpoint diff missing PC "+changes);
+        }
+        click(panel,"restore");
+        await(panel,"cpuStatus","Restored #1");
+        await(panel,"next","0000000000401004");
+        click(panel,"fork");
+        await(panel,"cpuStatus","Forked");
+        await(panel,"next","0000000000401004");
+        edt(()->{
+            ((javax.swing.JComboBox<?>)find(panel,"sessions")).setSelectedIndex(0);
+            return true;
+        });
+        click(panel,"switch");
+        await(panel,"cpuStatus","Selected");
+        click(panel,"forget");
+        await(panel,"cpuStatus","Removed #1");
+        click(panel,"restore");
+        await(panel,"cpuStatus","Select a checkpoint");
+        click(panel,"closeCpu");
+        await(panel,"cpuStatus","Closed");
+        action(tool,program,address,"Emulate Basic Block");
+        await(panel,"cpuStatus","Basic block");
+        click(panel,"closeCpu");
+        await(panel,"cpuStatus","Closed");
+        action(tool,program,address,"Run Selection Once");
+        await(panel,"cpuStatus","One-shot");
+        action(tool,program,address.add(48),"Emulate Basic Block");
+        await(panel,"status","No basic block");
+    }
+
     private static void run(File host, Path source, String backend) throws Exception {
         GhidraApplicationLayout layout = new GhidraApplicationLayout(host);
         File extensions = new File(layout.getUserSettingsDir(),"Extensions");
@@ -127,8 +195,9 @@ public final class HostSmoke {
                 .applyTo(program,TaskMonitor.DUMMY)) {
                 throw new AssertionError("Synthetic function disassembly failed");
             }
-            program.getFunctionManager().createFunction("Demo",address,body,
+            var demo=program.getFunctionManager().createFunction("Demo",address,body,
                 ghidra.program.model.symbol.SourceType.USER_DEFINED);
+            demo.setCallingConvention(program.getCompilerSpec().getDefaultCallingConvention().getName());
         } finally {
             program.endTransaction(tx,true);
         }
@@ -147,6 +216,7 @@ public final class HostSmoke {
                     throw new AssertionError(e);
                 }
             });
+            checkSessions(tool,program,address);
             Container panel=edt(() -> {
                 DockingActionIf action=tool.getAllActions().stream()
                     .filter(item -> item.getName().equals("Emulate Selection")).findFirst()
@@ -211,6 +281,45 @@ public final class HostSmoke {
             if (!overview.contains("observed ×1") || !overview.contains("candidate")) {
                 throw new AssertionError("No observed edge in static graph "+overview);
             }
+            if (edt(()->find(panel,"shortRuns"))==null) {
+                throw new AssertionError("Missing bounded trials");
+            }
+            click(panel,"shortRuns");
+            action(tool,program,address,"Analyze Function");
+            await(panel,"trialState","Static");
+            action(tool,program,address,"Analyze Function");
+            await(panel,"trialState","Cached");
+            click(panel,"shortRuns");
+            click(panel,"autoAnalysis");
+            edt(()->{
+                for (int offset:new int[]{0,4,8,48}) {
+                    plugin.processEvent(new ghidra.app.events.ProgramLocationPluginEvent("fixture",
+                        new ProgramLocation(program,address.add(offset)),program));
+                }
+                return true;
+            });
+            await(panel,"trialState","Trials");
+            String trials=edt(()->((javax.swing.JTextArea)find(panel,"trials")).getText());
+            if (!trials.contains("inferred") && !trials.contains("timeout")) {
+                throw new AssertionError("Trial omitted provenance "+trials);
+            }
+            click(panel,"autoAnalysis");
+            edt(()->{
+                var lookup=tool.getAllActions().stream().filter(item ->
+                    item.getName().equals("Analyze Function")).findFirst().orElseThrow();
+                for (var cursor:List.of(address.add(48),address,address.add(48))) {
+                    lookup.actionPerformed(new ListingActionContext(null,null,program,
+                        new ProgramLocation(program,cursor),new ProgramSelection(),null));
+                }
+                return true;
+            });
+            await(panel,"functionTitle","No function");
+            await(panel,"trialState","partial");
+            edt(()->{
+                plugin.processEvent(new ghidra.app.events.ProgramLocationPluginEvent("fixture",
+                    new ProgramLocation(program,address),program));
+                return true;
+            });
             click(panel,"listing");
             if (!address.add(8).equals(edt(()->tool.address))) {
                 throw new AssertionError("Explicit Listing navigation failed " + tool.address);
@@ -249,8 +358,14 @@ public final class HostSmoke {
             edt(() -> {
                 var action=tool.getAllActions().stream().filter(item ->
                     item.getName().equals("Emulate Selection")).findFirst().orElseThrow();
-                action.actionPerformed(new ListingActionContext(null,null,program,
-                    new ProgramLocation(program,address),new ProgramSelection(address,address.add(11)),null));
+                var context=new ListingActionContext(null,null,program,new ProgramLocation(program,address),
+                    new ProgramSelection(address,address.add(11)),null);
+                for (int i=0;i<17;i++) {
+                    action.actionPerformed(context);
+                }
+                if (!((JLabel)find(panel,"status")).getText().contains("Close a CPU session")) {
+                    throw new AssertionError("Session limit was not enforced");
+                }
                 plugin.processEvent(new ProgramActivatedPluginEvent("fixture",null));
                 tool.removePlugins(List.of(plugin));
                 return true;

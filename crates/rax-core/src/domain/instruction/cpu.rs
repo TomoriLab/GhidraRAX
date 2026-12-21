@@ -36,6 +36,7 @@ pub struct Computation {
     pub entered: u8,
     pub returned: u8,
     pub loads: Vec<String>,
+    pub synthetic_reads: Vec<(u64, u8)>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostEffects {
@@ -75,6 +76,7 @@ pub(super) type Outcome<T> = Result<T, Stop>;
 /// All values come from the same immutable pre-instruction snapshot.
 pub(super) struct Machine<'a> {
     pub input: &'a Input,
+    memory: Option<&'a crate::MemoryMap>,
     pub sequence: u64,
     dependencies: std::cell::RefCell<std::collections::BTreeSet<String>>,
     pub result: Computation,
@@ -144,6 +146,9 @@ impl Machine<'_> {
         address
             .checked_add(u64::from(width / 8) - 1)
             .ok_or(Stop::Fault)?;
+        if let Some(memory) = self.memory {
+            memory.allow(address, u64::from(width / 8), true)?;
+        }
         let cell = format!("ram@{address:016x}");
         self.write(
             &cell,
@@ -156,6 +161,9 @@ impl Machine<'_> {
         address
             .checked_add(u64::from(width / 8) - 1)
             .ok_or(Stop::Fault)?;
+        if let Some(memory) = self.memory {
+            memory.allow(address, u64::from(width / 8), false)?;
+        }
         let cell = format!("ram@{address:016x}");
         self.result.loads.push(cell.clone());
         self.number(&cell, width)
@@ -179,6 +187,15 @@ impl Machine<'_> {
 }
 
 pub fn calculate(arch: Architecture, input: &Input, sequence: u64) -> Outcome<Computation> {
+    guarded(arch, input, sequence, None)
+}
+
+pub(super) fn guarded(
+    arch: Architecture,
+    input: &Input,
+    sequence: u64,
+    policy: Option<&crate::Policy>,
+) -> Outcome<Computation> {
     let mut names = std::collections::BTreeSet::new();
     if input.reads.iter().any(|cell| !names.insert(&cell.name)) {
         return Err(Stop::SemanticMismatch);
@@ -189,6 +206,7 @@ pub fn calculate(arch: Architecture, input: &Input, sequence: u64) -> Outcome<Co
         .ok_or(Stop::Fault)?;
     let mut cpu = Machine {
         input,
+        memory: policy.map(|p| &p.memory),
         sequence,
         dependencies: Default::default(),
         result: Computation {
@@ -202,17 +220,19 @@ pub fn calculate(arch: Architecture, input: &Input, sequence: u64) -> Outcome<Co
             entered: 0,
             returned: 0,
             loads: vec![],
+            synthetic_reads: vec![],
         },
     };
     match arch {
         Architecture::Aarch64 => super::arm::execute(&mut cpu),
         Architecture::X86_64 => super::x86::execute(&mut cpu),
+    }?;
+    if let Some(config) = policy {
+        config.intercept(&mut cpu, arch, next)?;
     }
-    .map(|()| {
-        // An XOR of the same proven read is independent of the old contents.
-        if cpu.result.change.rule != crate::Rule::XorIdentical.source_rule() {
-            cpu.result.dependencies = cpu.dependencies.into_inner();
-        }
-        cpu.result
-    })
+    // An XOR of the same proven read is independent of the old contents.
+    if cpu.result.change.rule != crate::Rule::XorIdentical.source_rule() {
+        cpu.result.dependencies = cpu.dependencies.into_inner();
+    }
+    Ok(cpu.result)
 }

@@ -59,6 +59,14 @@ impl FlowIndex {
         }
         let key = |name: &str| (id.session, id.run, name.to_string());
         let mut inputs = BTreeSet::new();
+        for kind in ["stub", "builtin"] {
+            if let Some(name) = step.rule.strip_prefix(&format!("{kind}.")) {
+                inputs.insert(Assumption {
+                    name: name.into(),
+                    origin: kind.into(),
+                });
+            }
+        }
         for read in reads {
             if let Some(writer) = self.writers.get(&key(&read.name)) {
                 inputs.extend(self.sources(*writer));

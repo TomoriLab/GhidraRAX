@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Arrays;
 import java.io.IOException;
 import ghidrarax.application.execution.InstrumentedGuest.Effects;
+import ghidrarax.application.cpu.Watches.Touch;
 import ghidrarax.application.execution.Model.Cell;
 
 /** Events come from the emulator, independently of the route selected by Rust. */
@@ -55,6 +56,19 @@ final class Observer implements PcodeEmulationCallbacks<byte[]> {
             byte[] offset, int size, byte[] value) {
         stores.add(location(offset));
         data.add(new Access(location(offset),size,value.clone(),true));
+    }
+
+    void appliedLoad(long address,byte[] bytes) {
+        var name=String.format(Locale.ROOT,"ram@%016x",address);
+        loads.add(name);
+        data.add(new Access(name,bytes.length,bytes.clone(),false));
+    }
+
+    void appliedStore(Cell cell) {
+        var bytes=ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(cell.bits()).array();
+        int size=cell.width()/8;
+        stores.add(cell.name());
+        data.add(new Access(cell.name(),size,Arrays.copyOf(bytes,size),true));
     }
 
     private void reject(Reason reason) {
@@ -101,6 +115,8 @@ final class Observer implements PcodeEmulationCallbacks<byte[]> {
 
     Effects applied(List<String> writes) {
         applications++;
-        return new Effects(threads==1,executions,applications,List.copyOf(writes),List.copyOf(loads));
+        var touches=data.stream().map(item->new Touch(
+            Long.parseUnsignedLong(item.name().substring(4),16),item.size(),item.store())).toList();
+        return new Effects(threads==1,executions,applications,writes,loads,touches);
     }
 }

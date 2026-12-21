@@ -72,6 +72,19 @@ class CoreTests(unittest.TestCase):
             with self.subTest(data=damaged), self.assertRaises(CheckError):
                 analysis.scores(damaged)
 
+    def test_sessions_require_the_guest_and_restoration_checks(self):
+        cfg = toml(ROOT / "ci/stage.toml")
+        self.assertEqual(
+            policy.detect([Path("crates/rax-core/src/domain/execution/memory.rs")]).name, "4"
+        )
+        for item in ("sandbox", "configuration", "prepare"):
+            self.assertIn(item, product.SEMANTIC_SUITES)
+            self.assertIn(item, cfg["rust"]["tests"])
+        self.assertIn(
+            "restoresStackStateAndMaskOnANewRun",
+            cfg["java"]["tests"]["ghidrarax.infrastructure.guest.InstructionTest"],
+        )
+
     def test_cargo_source_inventory(self):
         cfg = toml(ROOT / "ci/stage.toml")
         paths = [Path(p) for p in cfg["required_files"] + cfg["required_tests"]]

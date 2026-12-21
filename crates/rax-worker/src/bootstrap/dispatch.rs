@@ -89,6 +89,51 @@ impl Connection {
     fn handle(&mut self, packet: Packet, inspector: bool) -> Outcome<Packet> {
         use Packet::*;
         match packet {
+            InspectMemory { session, run } => {
+                if (session, run) != (self.target.session, self.session.status().run) {
+                    return Err(Rejection::Stale);
+                }
+                let items = rax_application::collect(session, run, self.session.records(run));
+                let total = items.len();
+                let lines = items
+                    .into_iter()
+                    .rev()
+                    .take(128)
+                    .map(|item| {
+                        let sources = item
+                            .sites
+                            .iter()
+                            .flat_map(|&sequence| {
+                                self.session.sources(rax_application::StepRef {
+                                    session,
+                                    run,
+                                    sequence,
+                                })
+                            })
+                            .map(|source| format!("{} ({})", source.name, source.origin))
+                            .collect::<std::collections::BTreeSet<_>>();
+                        let sites = item
+                            .sites
+                            .iter()
+                            .rev()
+                            .take(32)
+                            .map(|sequence| format!("#{sequence}"))
+                            .collect::<Vec<_>>();
+                        format!(
+                            "0x{:016x}   {}   steps {} of {}   {:?}",
+                            item.address,
+                            item.detail,
+                            sites.join(", "),
+                            item.sites.len(),
+                            sources
+                        )
+                    })
+                    .collect();
+                return Result::Ok(Findings { lines, total });
+            }
+            Prepare { key, config } => {
+                self.session.prepare(dto::key(key), dto::config(*config))?;
+            }
             Inputs {
                 session,
                 run,
@@ -108,6 +153,12 @@ impl Connection {
                 return Result::Ok(Decision {
                     key,
                     step: dto::encode_step(&step),
+                    synthetic_reads: self
+                        .session
+                        .pending_reads()
+                        .iter()
+                        .map(|(address, size)| (Hex(*address), *size))
+                        .collect(),
                 });
             }
             Observed {

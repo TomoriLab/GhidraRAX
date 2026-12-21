@@ -184,6 +184,7 @@ def java_report(execs, cfg, revision):
         "ghidrarax/application/execution/" + name
         for name in ("Guest", "WorkerPort", "NativePort", "InstrumentedGuest", "Model")
     }
+    empty.add("ghidrarax/infrastructure/analysis/TrialRunner$Factory")
     for name in empty:
         bytecode = run([JDK / "javap", "-p", "-c", classes / (name + ".class")])
         instructions = re.findall(r"^\s+\d+:\s+(\w+)", bytecode, re.MULTILINE)

@@ -127,6 +127,24 @@ public final class WorkerClient implements NativePort {
         return snapshot(exchange(message,"snapshot"));
     }
 
+    public String memory() throws IOException {
+        var message=packet("inspect_memory");
+        message.addProperty("session",session);
+        message.addProperty("run",run);
+        var result=exchange(message,"findings");
+        var lines=Frames.JSON.fromJson(result.get("lines"),String[].class);
+        return "Memory evidence   "+lines.length+" / "+result.get("total").getAsInt()+
+            " in this run\n"+String.join("\n",lines)+"\n";
+    }
+
+    public Snapshot prepare(ghidrarax.application.cpu.CpuImage image) throws IOException {
+        var message=keyed("prepare",++request);
+        message.add("config",configuration(image));
+        Snapshot result=snapshot(exchange(message,"snapshot"));
+        run=result.run();
+        return result;
+    }
+
     public void inputs(List<Cell> inputs) throws IOException {
         var message = packet("inputs");
         message.addProperty("session",session);
@@ -154,7 +172,14 @@ public final class WorkerClient implements NativePort {
         if (!message.get("key").equals(response.get("key"))) {
             throw new IOException("Stale decision");
         }
-        return step(response.getAsJsonObject("step"));
+        var step=step(response.getAsJsonObject("step"));
+        var reads=new java.util.ArrayList<Read>();
+        for (var row:response.getAsJsonArray("synthetic_reads")) {
+            var fields=row.getAsJsonArray();
+            reads.add(new Read(Long.parseUnsignedLong(fields.get(0).getAsString().substring(2),16),
+                fields.get(1).getAsInt()));
+        }
+        return new Step(step.sequence(),step.input(),step.change(),reads);
     }
 
     @Override public void applied(Step step) throws IOException {

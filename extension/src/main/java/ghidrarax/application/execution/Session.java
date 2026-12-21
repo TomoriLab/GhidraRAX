@@ -2,6 +2,7 @@ package ghidrarax.application.execution;
 
 import static ghidrarax.application.execution.Model.*;
 
+import ghidrarax.application.cpu.Watches;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
 import java.util.ArrayList;
@@ -28,13 +29,20 @@ public final class Session {
         this.guest = guest;
     }
 
-    public Snapshot execute(String command, int limit, BooleanSupplier cancel) throws IOException {
+    public Snapshot execute(String command,int limit,BooleanSupplier cancel) throws IOException {
+        return execute(command,limit,cancel,new Watches(List.of()));
+    }
+
+    public Snapshot execute(String command,int limit,BooleanSupplier cancel,Watches watches)
+            throws IOException {
+        watches.begin();
         if (limit < 1) {
             throw new IllegalArgumentException("Positive step budget required");
         }
         Snapshot start = worker.request(command);
         if (command.equals("reset") || command.equals("rerun")) {
             guest.reset();
+            watches.reset();
             if (command.equals("reset")) {
                 return start;
             }
@@ -47,7 +55,7 @@ public final class Session {
         String stop = null;
         for (int i = 0; i < budget; i++) {
             if (pending.size()==BATCH) {
-                publish(pending,version,through,null);
+                publish(pending,version,through,null,watches);
                 Snapshot checkpoint=worker.status();
                 version=checkpoint.version();
                 through=checkpoint.confirmed();
@@ -64,8 +72,12 @@ public final class Session {
                     stop = "cancelled";
                     break;
                 }
-                Input input = guest.read();
                 long sequence = start.confirmed() + i + 1;
+                if (watches.before(target.space(),sequence,guest.pc())) {
+                    stop="watchpoint";
+                    break;
+                }
+                Input input = guest.read();
                 Step proposed = worker.decide(sequence, input);
                 if (proposed.sequence() != sequence || !input.equals(proposed.input())) {
                     throw new IOException("Decision does not match pending input");
@@ -75,6 +87,7 @@ public final class Session {
                 if (!proposed.equals(observed)) {
                     throw new IOException("Guest readback mismatch");
                 }
+                boolean pause=false;
                 if (guest instanceof InstrumentedGuest nativeGuest) {
                     if (cancel.getAsBoolean()) {
                         nativeGuest.undoLast();
@@ -82,7 +95,9 @@ public final class Session {
                         stop = "cancelled";
                         break;
                     }
-                    ((NativePort) worker).observed(observed,nativeGuest.effects());
+                    var effects=nativeGuest.effects();
+                    ((NativePort) worker).observed(observed,effects);
+                    pause=watches.after(target.space(),observed,effects.touches());
                 } else {
                     worker.applied(observed);
                 }
@@ -92,6 +107,10 @@ public final class Session {
                     stop = "complete";
                     break;
                 }
+                if (pause) {
+                    stop="watchpoint";
+                    break;
+                }
             } catch (IOException failure) {
                 if (guest instanceof InstrumentedGuest execution) {
                     if (tentative != null) {
@@ -99,7 +118,7 @@ public final class Session {
                         ((NativePort) worker).abandon(tentative.sequence());
                     }
                     if (!pending.isEmpty()) {
-                        publish(pending,version,through,null);
+                        publish(pending,version,through,null,watches);
                     }
                     worker.end(stopReason(failure.getMessage()));
                 } else {
@@ -110,11 +129,12 @@ public final class Session {
         }
         if (pending.isEmpty()) {
             worker.end(stop);
+            watches.confirm();
         } else {
             if (stop == null && !command.equals("step")) {
                 stop = "limit";
             }
-            publish(pending,version,through,stop);
+            publish(pending,version,through,stop,watches);
         }
         return worker.status();
     }
@@ -124,12 +144,14 @@ public final class Session {
             case "Stopped(MissingInput)" -> "missing_input";
             case "Stopped(UndefinedDependency)" -> "undefined_dependency";
             case "Stopped(Unsupported)" -> "unsupported";
+            case "Stopped(Limit)" -> "limit";
             case "Guest readback mismatch", "Stopped(SemanticMismatch)" -> "semantic_mismatch";
             default -> "fault";
         };
     }
 
-    private void publish(List<Step> pending,long version,long confirmed,String stop) throws IOException {
+    private void publish(List<Step> pending,long version,long confirmed,String stop,Watches watches)
+            throws IOException {
         try {
             worker.save(version,pending,stop);
         } catch (StorageFailure rejected) {
@@ -141,6 +163,7 @@ public final class Session {
             worker.query(pending.getFirst().sequence(),pending.getLast().sequence());
         }
         guest.confirm();
+        watches.confirm();
     }
 
     public static final class StorageFailure extends IOException {

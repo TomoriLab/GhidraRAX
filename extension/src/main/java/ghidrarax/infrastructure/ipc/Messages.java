@@ -43,6 +43,51 @@ final class Messages {
         return data;
     }
 
+    static JsonObject configuration(ghidrarax.application.cpu.CpuImage image) {
+        var config=new JsonObject();
+        config.addProperty("pc",hex(image.pc()));
+        config.addProperty("memory_limit",image.limit());
+        config.addProperty("function",image.function());
+        config.addProperty("user_mode",image.userMode());
+        var regions=new JsonArray();
+        for (var region:image.regions()) {
+            var item=new JsonObject();
+            item.addProperty("base",hex(region.base()));
+            item.addProperty("size",region.size());
+            item.addProperty("read",region.read());
+            item.addProperty("write",region.write());
+            regions.add(item);
+        }
+        config.add("regions",regions);
+        var calls=new JsonArray();
+        for (var call:image.calls()) {
+            var item=new JsonObject();
+            item.addProperty("address",hex(call.address()));
+            item.addProperty("name",call.name());
+            if (call.stub()!=null) {
+                var stub=new JsonObject();
+                stub.addProperty("result",hex(call.stub().result()));
+                var writes=new JsonArray();
+                for (var patch:call.stub().writes()) {
+                    var write=new JsonObject();
+                    write.addProperty("address",hex(patch.address()));
+                    write.addProperty("size",patch.size());
+                    write.addProperty("bits",hex(patch.bits()));
+                    writes.add(write);
+                }
+                stub.add("writes",writes);
+                item.add("stub",stub);
+            }
+            calls.add(item);
+        }
+        config.add("calls",calls);
+        var sources=new JsonArray();
+        new java.util.TreeMap<>(image.sources()).forEach((name,source)->
+            sources.add(Frames.JSON.toJsonTree(List.of(name,source))));
+        config.add("sources",sources);
+        return config;
+    }
+
     static JsonArray cells(List<Cell> cells) {
         var array = new JsonArray();
         for (Cell cell : cells) {

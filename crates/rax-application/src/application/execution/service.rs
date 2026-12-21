@@ -9,8 +9,13 @@ pub struct Service {
     state: ExecutionSession,
     version: u64,
     pc: u64,
+    entry: u64,
+    remaining: usize,
     repository: Box<dyn SessionRepository>,
     requests: HashMap<Key, (Command, Status)>,
+    configured: HashMap<Key, (Configuration, Status)>,
+    policy: Option<rax_core::Policy>,
+    user_mode: Option<bool>,
     outcomes: HashMap<BatchKey, (Batch, Outcome<Receipt>)>,
     records: HashMap<u64, Vec<Step>>,
     index: TraceIndex,
@@ -31,6 +36,19 @@ impl Service {
     ) -> Outcome<Self> {
         Self::initialize(target, run, Box::new(repository))
     }
+    pub fn with_history_limit(
+        target: Target,
+        run: u64,
+        repo: impl SessionRepository + 'static,
+        limit: usize,
+    ) -> Outcome<Self> {
+        if !(1..=100_000).contains(&limit) {
+            return Err(Rejection::Invalid);
+        }
+        let mut session = Self::new(target, run, repo)?;
+        session.remaining = limit;
+        Ok(session)
+    }
     fn initialize(
         target: Target,
         run: u64,
@@ -45,11 +63,16 @@ impl Service {
         }
         Ok(Self {
             pc: target.start,
+            entry: target.start,
+            remaining: 100_000,
             target,
             state: ExecutionSession::new(RunId(run)),
             version: 0,
             repository,
             requests: HashMap::new(),
+            configured: HashMap::new(),
+            policy: None,
+            user_mode: None,
             outcomes: HashMap::new(),
             records: HashMap::new(),
             index: TraceIndex::default(),
@@ -63,9 +86,51 @@ impl Service {
         })
     }
 
+    /// Validate the whole image before replacing a live run. A replay cannot issue another run ID.
+    pub fn prepare(&mut self, key: Key, config: Configuration) -> Outcome<Status> {
+        self.live(key.session)?;
+        if let Some((original, status)) = self.configured.get(&key) {
+            return if original == &config {
+                Ok(*status)
+            } else {
+                Err(Rejection::Conflict)
+            };
+        }
+        if self.requests.contains_key(&key) {
+            return Err(Rejection::Conflict);
+        }
+        if key.run != self.status().run {
+            return Err(Rejection::Stale);
+        }
+        if self.rollback.is_some() {
+            return Err(Rejection::Recovering);
+        }
+        if self.user_mode.is_some_and(|mode| mode != config.user_mode) {
+            return Err(Rejection::Invalid);
+        }
+        let policy = config.validate(&self.target)?;
+        let mut next = self.state.clone();
+        next.request(RunId(key.run), Command::Reset)
+            .map_err(|_| Rejection::Invalid)?;
+        let after = self.persist(
+            next,
+            config.pc,
+            &Update::Prepare(key, Box::new(config.clone())),
+        )?;
+        self.entry = config.pc;
+        self.policy = Some(policy);
+        self.user_mode = Some(config.user_mode);
+        self.flow.reset_inputs();
+        for (name, origin) in &config.sources {
+            self.flow.assume(name, origin);
+        }
+        self.configured.insert(key, (config, after));
+        Ok(after)
+    }
     pub fn inputs(&mut self, session: u64, run: u64, manual: &[String]) -> Outcome<()> {
         self.live(session)?;
-        if run != self.state.run().0 || self.state.state() != State::Ready {
+        if run != self.state.run().0 || self.state.state() != State::Ready || self.policy.is_some()
+        {
             return Err(Rejection::Stale);
         }
         self.flow.reset_inputs();
@@ -151,6 +216,9 @@ impl Service {
 
     pub fn request(&mut self, key: Key, command: Command) -> Outcome<Status> {
         self.live(key.session)?;
+        if self.configured.contains_key(&key) {
+            return Err(Rejection::Conflict);
+        }
         if let Some((original, status)) = self.requests.get(&key) {
             return if *original == command {
                 Ok(*status)
@@ -168,7 +236,7 @@ impl Service {
         let pc = if run == self.state.run() {
             self.pc
         } else {
-            self.target.start
+            self.entry
         };
         let after = self.persist(next, pc, &Update::Request(key, command))?;
         self.requests.insert(key, (command, after));
@@ -193,6 +261,9 @@ impl Service {
                 Err(Rejection::Conflict)
             };
         }
+        if self.staged.len() >= self.remaining {
+            return Err(Rejection::Stopped(Stop::Limit));
+        }
         let pc = self.staged.last().map_or(self.pc, |s| s.change.next_pc);
         if sequence != self.state.confirmed() + self.staged.len() as u64 + 1 || input.pc != pc {
             return Err(Rejection::Gap);
@@ -204,10 +275,16 @@ impl Service {
             return Err(Rejection::Stopped(Stop::Complete));
         }
         let (change, proof) = if input.code.is_empty() {
+            if self.policy.is_some() {
+                return Err(Rejection::Invalid);
+            }
             (evaluate(&self.target, &input)?, None)
         } else {
-            let calculation = calculate(self.target.architecture, &input, sequence)
-                .map_err(Rejection::Stopped)?;
+            let calculation = match &self.policy {
+                Some(profile) => profile.evaluate(self.target.architecture, &input, sequence),
+                None => calculate(self.target.architecture, &input, sequence),
+            }
+            .map_err(Rejection::Stopped)?;
             (calculation.change.clone(), Some(calculation))
         };
         let step = Step {
@@ -217,6 +294,13 @@ impl Service {
         };
         self.pending = Some((step.clone(), proof));
         Ok(step)
+    }
+
+    pub fn pending_reads(&self) -> &[(u64, u8)] {
+        self.pending
+            .as_ref()
+            .and_then(|(_, proposal)| proposal.as_ref())
+            .map_or(&[], |proposal| proposal.synthetic_reads.as_slice())
     }
 
     pub fn applied(&mut self, key: Key, step: Step) -> Outcome<()> {
@@ -329,6 +413,7 @@ impl Service {
                         evidence,
                     );
                 }
+                self.remaining -= self.staged.len();
                 for step in self.staged.drain(..) {
                     let observation = Observation {
                         id: StepRef {

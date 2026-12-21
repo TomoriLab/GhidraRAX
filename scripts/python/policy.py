@@ -24,7 +24,7 @@ BASE_JOBS = frozenset(
         "quality-gate",
     }
 )
-SUPPORTED = "3"
+SUPPORTED = "4"
 VERIFICATION_SUITES = (
     "entrypoints",
     "core",
@@ -186,6 +186,11 @@ def detect(paths: list[Path]) -> Stage:
             or path.parts[0] == "extension"
         ):
             languages.add("java")
+    if set(paths) & {
+        Path("crates/rax-core/src/domain/execution/memory.rs"),
+        Path("extension/src/main/java/ghidrarax/application/cpu/Checkpoints.java"),
+    }:
+        return Stage("4", languages)
     if (
         Path("extension/src/main/java/ghidrarax/infrastructure/analysis/FunctionReader.java")
         in paths
