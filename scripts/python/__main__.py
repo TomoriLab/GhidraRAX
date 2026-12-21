@@ -111,6 +111,18 @@ def execute(args):
                         received.is_file() and sha256(received) == report["archive"]["sha256"],
                         "package-smoke: downloaded ZIP mismatch",
                     )
+                    source_id = needs["package-smoke"]["outputs"].get("source_id", "")
+                    source = report["archive"]["source"]
+                    path = REPORTS / "download" / source["filename"]
+                    require(
+                        source_id.isdigit()
+                        and int(source_id) > 0
+                        and source_id != artifact
+                        and path.is_file()
+                        and sha256(path) == source["sha256"],
+                        "package-smoke: source artifact does not match",
+                    )
+                    report["source_id"] = source_id
                     report["artifact_id"] = artifact
                 counts = {"jobs": count}
                 report["dependencies"] = {job: info["result"] for job, info in needs.items()}

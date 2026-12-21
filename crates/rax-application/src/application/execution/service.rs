@@ -1,26 +1,41 @@
 use super::evaluation::evaluate;
 use crate::*;
-use std::collections::HashMap;
+use rax_core::{Computation, calculate};
+use std::collections::{BTreeMap, HashMap};
 
 /// Each connection owns one session. Only durable batches reach the read model.
-pub struct Service<R> {
+pub struct Service {
     target: Target,
     state: ExecutionSession,
     version: u64,
     pc: u64,
-    repository: R,
+    repository: Box<dyn SessionRepository>,
     requests: HashMap<Key, (Command, Status)>,
     outcomes: HashMap<BatchKey, (Batch, Outcome<Receipt>)>,
     records: HashMap<u64, Vec<Step>>,
     index: TraceIndex,
+    flow: rax_analysis::FlowIndex,
     active: Option<Key>,
-    pending: Option<Step>,
+    pending: Option<(Step, Option<Computation>)>,
+    checks: HashMap<u64, Evidence>,
+    committed_checks: BTreeMap<StepRef, Evidence>,
     staged: Vec<Step>,
     rollback: Option<Key>,
 }
 
-impl<R: SessionRepository> Service<R> {
-    pub fn new(target: Target, run: u64, repository: R) -> Outcome<Self> {
+impl Service {
+    pub fn new(
+        target: Target,
+        run: u64,
+        repository: impl SessionRepository + 'static,
+    ) -> Outcome<Self> {
+        Self::initialize(target, run, Box::new(repository))
+    }
+    fn initialize(
+        target: Target,
+        run: u64,
+        repository: Box<dyn SessionRepository>,
+    ) -> Outcome<Self> {
         if target.space.is_empty()
             || target.program.is_empty()
             || target.start >= target.end
@@ -38,11 +53,35 @@ impl<R: SessionRepository> Service<R> {
             outcomes: HashMap::new(),
             records: HashMap::new(),
             index: TraceIndex::default(),
+            flow: rax_analysis::FlowIndex::default(),
             active: None,
             pending: None,
+            checks: HashMap::new(),
+            committed_checks: BTreeMap::new(),
             staged: vec![],
             rollback: None,
         })
+    }
+
+    pub fn inputs(&mut self, session: u64, run: u64, manual: &[String]) -> Outcome<()> {
+        self.live(session)?;
+        if run != self.state.run().0 || self.state.state() != State::Ready {
+            return Err(Rejection::Stale);
+        }
+        self.flow.reset_inputs();
+        for name in manual {
+            self.flow.assume(name, "manual");
+        }
+        Ok(())
+    }
+    pub fn branch(&self, id: StepRef) -> Option<&rax_analysis::Branch> {
+        self.flow.branch(id)
+    }
+    pub fn sources(&self, id: StepRef) -> std::collections::BTreeSet<rax_analysis::Assumption> {
+        self.flow.sources(id)
+    }
+    pub fn edge_count(&self, id: StepRef, from: u64, to: u64) -> usize {
+        self.flow.edge_count(id.session, id.run, from, to)
     }
 
     pub fn target(&self) -> &Target {
@@ -56,9 +95,6 @@ impl<R: SessionRepository> Service<R> {
             confirmed: self.state.confirmed(),
             pc: self.pc,
         }
-    }
-    pub fn repository(&self) -> &R {
-        &self.repository
     }
     pub fn records(&self, run: u64) -> &[Step] {
         self.records.get(&run).map_or(&[], Vec::as_slice)
@@ -150,7 +186,7 @@ impl<R: SessionRepository> Service<R> {
         if self.state.state() == State::Cancelling {
             return Err(Rejection::Invalid);
         }
-        if let Some(pending) = &self.pending {
+        if let Some((pending, _)) = &self.pending {
             return if pending.sequence == sequence && pending.input == input {
                 Ok(pending.clone())
             } else {
@@ -167,27 +203,82 @@ impl<R: SessionRepository> Service<R> {
         if !(self.target.start..self.target.end).contains(&pc) {
             return Err(Rejection::Stopped(Stop::Complete));
         }
-        let change = evaluate(&self.target, &input)?;
+        let (change, proof) = if input.code.is_empty() {
+            (evaluate(&self.target, &input)?, None)
+        } else {
+            let calculation = calculate(self.target.architecture, &input, sequence)
+                .map_err(Rejection::Stopped)?;
+            (calculation.change.clone(), Some(calculation))
+        };
         let step = Step {
             sequence,
             input,
             change,
         };
-        self.pending = Some(step.clone());
+        self.pending = Some((step.clone(), proof));
         Ok(step)
     }
 
     pub fn applied(&mut self, key: Key, step: Step) -> Outcome<()> {
         self.authorize(key)?;
+        if step.change.route != Route::Fixture {
+            return Err(Rejection::Conflict);
+        }
         if self.staged.last() == Some(&step) {
             return Ok(());
         }
-        if self.pending.as_ref() != Some(&step) {
+        if self.pending.as_ref().map(|(step, _)| step) != Some(&step) {
             return Err(Rejection::Conflict);
         }
         self.pending = None;
         self.staged.push(step);
         Ok(())
+    }
+
+    /// The original input and delta must match before any host event is consumed.
+    pub fn observed(&mut self, key: Key, step: Step, effects: HostEffects) -> Outcome<(u8, u8)> {
+        self.authorize(key)?;
+        if let Some(saved) = self.checks.get(&step.sequence) {
+            if saved.host != effects || !self.staged.contains(&step) {
+                return Err(Rejection::Conflict);
+            }
+            return Ok((saved.entered, saved.returned));
+        }
+        let Some((expected, Some(calculation))) = &self.pending else {
+            return Err(Rejection::Conflict);
+        };
+        if expected.sequence != step.sequence || expected.input != step.input {
+            return Err(Rejection::Conflict);
+        }
+        calculation
+            .validate(&step.change, &effects)
+            .map_err(Rejection::Stopped)?;
+        let counts = (calculation.entered, calculation.returned);
+        self.checks.insert(
+            step.sequence,
+            Evidence {
+                dependencies: calculation.dependencies.clone(),
+                entered: counts.0,
+                returned: counts.1,
+                host: effects,
+            },
+        );
+        self.pending = None;
+        self.staged.push(step);
+        Ok(counts)
+    }
+
+    pub fn abandon(&mut self, key: Key, sequence: u64) -> Outcome<()> {
+        self.authorize(key)?;
+        if self.pending.as_ref().map(|(p, _)| p.sequence) != Some(sequence) {
+            return Err(Rejection::Gap);
+        }
+        self.pending = None;
+        Ok(())
+    }
+
+    pub fn evidence(&self, id: StepRef) -> Option<&Evidence> {
+        self.committed_checks.get(&id)
     }
 
     pub fn save(&mut self, batch: Batch) -> Outcome<Receipt> {
@@ -228,8 +319,18 @@ impl<R: SessionRepository> Service<R> {
         let result = self.persist(next, pc, &Update::Save(batch.clone()));
         let outcome = match result {
             Ok(after) => {
+                for (sequence, evidence) in self.checks.drain() {
+                    self.committed_checks.insert(
+                        StepRef {
+                            session: batch.key.session,
+                            run: after.run,
+                            sequence,
+                        },
+                        evidence,
+                    );
+                }
                 for step in self.staged.drain(..) {
-                    self.index.record(Observation {
+                    let observation = Observation {
                         id: StepRef {
                             session: batch.key.session,
                             run: batch.key.run,
@@ -242,7 +343,28 @@ impl<R: SessionRepository> Service<R> {
                         next_pc: step.change.next_pc,
                         bytes: step.input.code.clone(),
                         rule: step.change.rule.clone(),
-                    });
+                    };
+                    if let Some(proof) = self.committed_checks.get(&observation.id) {
+                        let inputs = step
+                            .input
+                            .reads
+                            .iter()
+                            .filter(|c| proof.dependencies.contains(&c.name))
+                            .map(|c| rax_analysis::Reading {
+                                name: c.name.clone(),
+                                bits: c.value.bits(),
+                                known: c.value.known(),
+                            })
+                            .collect::<Vec<_>>();
+                        let outputs = step
+                            .change
+                            .writes
+                            .iter()
+                            .map(|item| item.name.clone())
+                            .collect::<Vec<_>>();
+                        self.flow.observe(&observation, &inputs, &outputs);
+                    }
+                    self.index.record(observation);
                     self.records.entry(after.run).or_default().push(step);
                 }
                 if after.state != State::Running {
@@ -276,6 +398,7 @@ impl<R: SessionRepository> Service<R> {
         }
         self.persist(self.state.clone(), pc, &Update::Restored)?;
         self.staged.clear();
+        self.checks.clear();
         self.active = None;
         self.rollback = None;
         Ok(())
@@ -295,6 +418,7 @@ impl<R: SessionRepository> Service<R> {
     pub fn invalidate(&mut self) -> Outcome<()> {
         self.state.invalidate();
         self.staged.clear();
+        self.checks.clear();
         self.pending = None;
         self.active = None;
         self.rollback = None;

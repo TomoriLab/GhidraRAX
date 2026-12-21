@@ -180,7 +180,10 @@ def java_report(execs, cfg, revision):
     root = ET.parse(path).getroot()
     # Abstract interfaces and the empty private constructor of the DTO container
     # have no executable JaCoCo counters. They still have to be in the report.
-    empty = {"ghidrarax/application/execution/" + name for name in ("Guest", "WorkerPort", "Model")}
+    empty = {
+        "ghidrarax/application/execution/" + name
+        for name in ("Guest", "WorkerPort", "NativePort", "InstrumentedGuest", "Model")
+    }
     for name in empty:
         bytecode = run([JDK / "javap", "-p", "-c", classes / (name + ".class")])
         instructions = re.findall(r"^\s+\d+:\s+(\w+)", bytecode, re.MULTILINE)
@@ -235,7 +238,13 @@ def jvm(folder, env, metadata, cfg):
     package = distribution.assemble(
         metadata, native, tests=True, agent=agent("junit"), process_env=env
     )
-    ghidra.java_tests()
+    failure = None
+    try:
+        ghidra.host_tests(agent("pcode"))
+        ghidra.java_tests()
+    except CheckError as exc:
+        # Collect the class and line reports even after a real emulation mismatch.
+        failure = exc
     for backend in distribution.BACKENDS:
         ghidra.installed(
             package,
@@ -246,7 +255,10 @@ def jvm(folder, env, metadata, cfg):
         )
     # Do not leave an instrumented build in the installation output directory.
     package.unlink()
-    return java_report(execs, cfg, metadata["source_revision"])
+    result = java_report(execs, cfg, metadata["source_revision"])
+    if failure:
+        raise failure
+    return result
 
 
 def measure(revision):
@@ -265,6 +277,9 @@ def measure(revision):
         product.suite_counts(output, cfg["rust"]["tests"], cfg["rust"]["owners"])
         process_checks.check(
             folder / "debug", {"LLVM_PROFILE_FILE": str(folder / "fault-%p-%m.profraw")}
+        )
+        integration.branches(
+            folder / "debug", {"LLVM_PROFILE_FILE": str(folder / "branches-%p-%m.profraw")}
         )
         counts = {}
         for backend in distribution.BACKENDS:

@@ -135,6 +135,15 @@ class ReceiptTests(unittest.TestCase):
                 for backend in distribution.BACKENDS
             },
         }
+        archive["source"] = {
+            "build_id": metadata["build_id"],
+            "zip_sha256": archive["sha256"],
+            "filename": f"GhidraRAX-{metadata['product_version']}-worker-source.zip",
+            "packages": 16,
+            "sha256": "d" * 64,
+            "original_af": 1,
+            "modified_af": 0,
+        }
         completed["package-smoke"] = package(
             {**summary("package-smoke"), "archive": archive, "product_zip": True}
         )
@@ -182,6 +191,12 @@ class ReceiptTests(unittest.TestCase):
             ("coverage", "measurement", {**proof, "metrics": {}}),
             ("rust-tests", "counts", {}),
             ("java-tests", "counts", {}),
+            ("package-smoke", "archive", {**archive, "source": {}}),
+            (
+                "package-smoke",
+                "archive",
+                {**archive, "source": {**archive["source"], "modified_af": 1}},
+            ),
             ("package-smoke", "archive", {**archive, "installations": {}}),
             (
                 "package-smoke",

@@ -6,6 +6,8 @@ import io
 import json
 import os
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from . import (
     architecture,
@@ -104,6 +106,28 @@ def browser_tests() -> dict[str, int]:
     return counts
 
 
+def review():
+    # This test compiles the reviewed source separately from the packaged worker.
+    with TemporaryDirectory() as temp:
+        out = Path(temp) / "flags-review"
+        run(
+            [
+                "rustc",
+                "--edition=2024",
+                "-Dwarnings",
+                "--test",
+                "tests/fixtures/x86/compare.rs",
+                "-o",
+                out,
+            ]
+        )
+        output = run([out, "--test-threads=1"])
+        (REPORTS / "flags-review.log").write_text(output)
+        return product.test_counts(
+            output, {"known_auxiliary_borrow", "exhaustive_and_boundary_pairs"}
+        )
+
+
 def verify(name):
     if name == "architecture":
         toolchains()
@@ -120,6 +144,7 @@ def verify(name):
     if name == "semantic-checks":
         return {
             **semantics.verify(),
+            "port-review": review(),
             "semantics": suite("semantics"),
             **product.cargo_tests(semantic=True),
         }
@@ -132,6 +157,7 @@ def verify(name):
         folder = ROOT / "target/debug"
         return {
             **process_checks.check(folder),
+            "branches": integration.branches(folder),
             **{backend: integration.desktop(folder, backend) for backend in ("X11", "Wayland")},
         }
     if name == "rust-tests":

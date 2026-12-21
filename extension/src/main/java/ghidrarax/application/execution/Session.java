@@ -7,13 +7,22 @@ import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 
 public final class Session {
     private final Target target;
     private final WorkerPort worker;
     private final Guest guest;
+    private final LongSupplier clock;
+    private static final long TIME_LIMIT = 5_000_000_000L;
+    private static final int BATCH = 32;
 
     public Session(Target target, WorkerPort worker, Guest guest) {
+        this(target,worker,guest,System::nanoTime);
+    }
+
+    Session(Target target, WorkerPort worker, Guest guest, LongSupplier clock) {
+        this.clock = clock;
         this.target = target;
         this.worker = worker;
         this.guest = guest;
@@ -30,12 +39,26 @@ public final class Session {
                 return start;
             }
         }
-        int budget = command.equals("step") ? 1 : limit;
+        long started=clock.getAsLong();
+        int budget = command.equals("step") ? 1 : Math.min(500_000,limit);
+        long through=start.confirmed();
         List<Step> pending = new ArrayList<>();
         long version = start.version();
         String stop = null;
-        try {
-            for (int i = 0; i < budget; i++) {
+        for (int i = 0; i < budget; i++) {
+            if (pending.size()==BATCH) {
+                publish(pending,version,through,null);
+                Snapshot checkpoint=worker.status();
+                version=checkpoint.version();
+                through=checkpoint.confirmed();
+                pending.clear();
+            }
+            if (clock.getAsLong()-started>=TIME_LIMIT) {
+                stop="limit";
+                break;
+            }
+            Step tentative = null;
+            try {
                 if (cancel.getAsBoolean()) {
                     version = worker.request("cancel").version();
                     stop = "cancelled";
@@ -47,20 +70,43 @@ public final class Session {
                 if (proposed.sequence() != sequence || !input.equals(proposed.input())) {
                     throw new IOException("Decision does not match pending input");
                 }
+                tentative = proposed;
                 Step observed = guest.apply(proposed);
                 if (!proposed.equals(observed)) {
                     throw new IOException("Guest readback mismatch");
                 }
-                worker.applied(observed);
+                if (guest instanceof InstrumentedGuest nativeGuest) {
+                    if (cancel.getAsBoolean()) {
+                        nativeGuest.undoLast();
+                        version = worker.request("cancel").version();
+                        stop = "cancelled";
+                        break;
+                    }
+                    ((NativePort) worker).observed(observed,nativeGuest.effects());
+                } else {
+                    worker.applied(observed);
+                }
+                tentative = null;
                 pending.add(observed);
                 if (!target.contains(guest.pc())) {
                     stop = "complete";
                     break;
                 }
+            } catch (IOException failure) {
+                if (guest instanceof InstrumentedGuest execution) {
+                    if (tentative != null) {
+                        execution.undoLast();
+                        ((NativePort) worker).abandon(tentative.sequence());
+                    }
+                    if (!pending.isEmpty()) {
+                        publish(pending,version,through,null);
+                    }
+                    worker.end(stopReason(failure.getMessage()));
+                } else {
+                    guest.rollback();
+                }
+                throw failure;
             }
-        } catch (IOException failure) {
-            guest.rollback();
-            throw failure;
         }
         if (pending.isEmpty()) {
             worker.end(stop);
@@ -68,19 +114,33 @@ public final class Session {
             if (stop == null && !command.equals("step")) {
                 stop = "limit";
             }
-            try {
-                worker.save(version, pending, stop);
-            } catch (StorageFailure rejected) {
-                guest.rollback();
-                worker.restored(guest.pc(), start.confirmed());
-                throw rejected;
-            } catch (SocketTimeoutException lost) {
-                // An absent receipt cannot authorize another application of the batch.
-                worker.query(pending.getFirst().sequence(), pending.getLast().sequence());
-            }
-            guest.confirm();
+            publish(pending,version,through,stop);
         }
         return worker.status();
+    }
+
+    private static String stopReason(String reason) {
+        return switch (reason) {
+            case "Stopped(MissingInput)" -> "missing_input";
+            case "Stopped(UndefinedDependency)" -> "undefined_dependency";
+            case "Stopped(Unsupported)" -> "unsupported";
+            case "Guest readback mismatch", "Stopped(SemanticMismatch)" -> "semantic_mismatch";
+            default -> "fault";
+        };
+    }
+
+    private void publish(List<Step> pending,long version,long confirmed,String stop) throws IOException {
+        try {
+            worker.save(version,pending,stop);
+        } catch (StorageFailure rejected) {
+            guest.rollback();
+            worker.restored(guest.pc(),confirmed);
+            throw rejected;
+        } catch (SocketTimeoutException lost) {
+            // An absent receipt cannot authorize another application of the batch.
+            worker.query(pending.getFirst().sequence(),pending.getLast().sequence());
+        }
+        guest.confirm();
     }
 
     public static final class StorageFailure extends IOException {

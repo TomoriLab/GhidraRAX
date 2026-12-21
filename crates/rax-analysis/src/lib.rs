@@ -1,5 +1,8 @@
-//! Evidence derived only from confirmed guest steps.
+//! Evidence derived from confirmed steps and explicitly sourced program observations.
 mod domain {
+    pub mod flow;
+    pub mod memory;
+    pub mod quality;
     pub mod trace;
 }
-pub use domain::trace::{Observation, StepRef, TraceIndex};
+pub use domain::{flow::*, memory::*, quality::*, trace::*};

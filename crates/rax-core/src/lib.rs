@@ -8,8 +8,12 @@ mod domain {
     }
 
     pub mod instruction {
+        mod arm;
         pub mod contracts;
+        pub mod cpu;
         pub mod qemu;
+        mod unicorn;
+        mod x86;
     }
 
     pub mod value {
@@ -21,6 +25,9 @@ mod domain {
 pub use domain::execution::session::{Command, ExecutionSession, RunId, SessionError, State, Stop};
 pub use domain::instruction::contracts::{
     Architecture, Contract, Destination, FlagEffect, PORTS, contract,
+};
+pub use domain::instruction::cpu::{
+    Cell, Change, Computation, HostEffects, Input, Route, calculate,
 };
 use domain::instruction::qemu;
 use domain::value::masked as value;

@@ -6,7 +6,7 @@ import uuid
 import zipfile
 from pathlib import Path
 
-from . import ghidra, version
+from . import ghidra, relink, version
 from .common import REPORTS, ROOT, require, run, sha256, toml, write_json
 
 BACKENDS = ("X11", "Wayland")
@@ -88,6 +88,21 @@ def check_artifact(proof, revision, config):
     expected = {f"{host}.{backend}": digest for host in hosts(config) for backend in BACKENDS}
     require(proof.get("installations") == expected, "package-smoke: ZIP or host set changed")
 
+    link = proof.get("source")
+    require(
+        isinstance(link, dict)
+        and link.get("build_id") == metadata["build_id"]
+        and link.get("zip_sha256") == digest
+        and link.get("filename") == f"GhidraRAX-{metadata['product_version']}-worker-source.zip"
+        and isinstance(link.get("sha256"), str)
+        and re.fullmatch("[0-9a-f]{64}", link["sha256"])
+        and type(link.get("packages")) is int
+        and link["packages"] >= len(relink.MEMBERS)
+        and link.get("original_af") == 1
+        and link.get("modified_af") == 0,
+        "package-smoke: missing, mismatched or unverified relink source",
+    )
+
 
 def execute(revision):
     config = toml(ROOT / "ci/stage.toml")
@@ -112,8 +127,16 @@ def execute(revision):
     package = assemble(metadata, native)
     digest = sha256(package)
     installations = {}
-    counts = {"zip": 1}
+    sources = relink.build(package, native, metadata)
+    counts = {"zip": 1, "relink": 1}
     for host in hosts(config):
+        if host == "debian" and not Path("/usr/share/ghidra/classpath").is_file():
+            from . import debian
+
+            outcomes = debian.container(package)
+            counts.update(outcomes)
+            installations.update(dict.fromkeys(outcomes, digest))
+            continue
         for backend in BACKENDS:
             label = host + "." + backend
             counts[label] = ghidra.installed(package, host, backend)
@@ -121,6 +144,7 @@ def execute(revision):
             installations[label] = digest
     proof = {
         "build": metadata,
+        "source": sources,
         "filename": package.name,
         "sha256": digest,
         "installations": installations,

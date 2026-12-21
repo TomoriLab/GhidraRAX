@@ -6,7 +6,8 @@ import static ghidrarax.infrastructure.ipc.Messages.*;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import ghidrarax.application.execution.Session;
-import ghidrarax.application.execution.WorkerPort;
+import ghidrarax.application.execution.NativePort;
+import ghidrarax.application.execution.InstrumentedGuest.Effects;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -18,7 +19,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /** Only one request is outstanding on the host channel. UI events never consume its reply. */
-public final class WorkerClient implements WorkerPort {
+public final class WorkerClient implements NativePort {
     private final Process process;
     private final DataOutputStream output;
     private final LinkedBlockingQueue<JsonObject> replies = new LinkedBlockingQueue<>();
@@ -126,6 +127,14 @@ public final class WorkerClient implements WorkerPort {
         return snapshot(exchange(message,"snapshot"));
     }
 
+    public void inputs(List<Cell> inputs) throws IOException {
+        var message = packet("inputs");
+        message.addProperty("session",session);
+        message.addProperty("run",run);
+        message.add("manual",Frames.JSON.toJsonTree(inputs.stream().map(Cell::name).toList()));
+        exchange(message,"ok");
+    }
+
     @Override public Snapshot request(String command) throws IOException {
         var message = keyed("request",++request);
         message.addProperty("command",command);
@@ -151,6 +160,29 @@ public final class WorkerClient implements WorkerPort {
     @Override public void applied(Step step) throws IOException {
         var message = keyed("applied",active);
         message.add("step",step(step));
+        exchange(message,"ok");
+    }
+
+    @Override public void observed(Step actual,Effects effects) throws IOException {
+        var message = keyed("observed",active);
+        message.add("step",step(actual));
+        message.addProperty("monitored",effects.monitored());
+        message.addProperty("applications",effects.applications());
+        message.addProperty("executions",effects.executions());
+        message.add("loads",Frames.JSON.toJsonTree(effects.loads()));
+        message.add("writes",Frames.JSON.toJsonTree(effects.writes()));
+        var result = exchange(message,"verified");
+        int expected = "rust_port".equals(actual.change().route()) ? 1 : 0;
+        if (!message.get("key").equals(result.get("key")) ||
+            result.get("sequence").getAsLong()!=actual.sequence() ||
+            result.get("entered").getAsInt()!=expected || result.get("returned").getAsInt()!=expected) {
+            throw new IOException("Invalid execution evidence");
+        }
+    }
+
+    @Override public void abandon(long sequence) throws IOException {
+        var message = keyed("abandon",active);
+        message.addProperty("sequence",sequence);
         exchange(message,"ok");
     }
 

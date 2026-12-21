@@ -130,4 +130,21 @@ public final class WorkerFailureTest {
             peer.restored(0,2);
         }
     }
+
+    @Test public void rejectsWrongExecutionWitnesses() throws Exception {
+        String verified = """
+            {"op":"verified","key":%s,"sequence":3,"entered":1,"returned":1}
+            """.formatted(KEY);
+        var step=new Step(3,new Input(16,List.of(),List.of()),
+            new Change(20,"rust_port","test",List.of()));
+        var report=new ghidrarax.application.execution.InstrumentedGuest.Effects(true,0,1,
+            List.of("PC"),List.of());
+        for (String field : List.of("session","sequence","entered","returned")) {
+            String bad=verified.replaceAll(field+"\":[0-9]",field+"\":9");
+            try (var peer=new Peer(HELLO,bad,"{\"op\":\"ok\"}").start()) {
+                assertThrows(IOException.class,()->peer.observed(step,report));
+                peer.abandon(3);
+            }
+        }
+    }
 }

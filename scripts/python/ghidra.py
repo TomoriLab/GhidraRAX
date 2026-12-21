@@ -6,7 +6,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .common import JDK, REPORTS, ROOT, TOOLS, CheckError, require, run, toml
+from .common import JDK, REPORTS, ROOT, TOOLS, CheckError, require, run, sha256, toml, write_json
 from .displays import screen
 
 EXTENSION = ROOT / "extension"
@@ -47,8 +47,34 @@ def classpath(host):
     )
 
 
+def validate_host(host, root):
+    config = toml(ROOT / "ci/toolchains.toml")["hosts"][host]
+    if host == "debian":
+        for pkg, want in [
+            ("ghidra", config["ghidra"]),
+            ("libghidra-java", config["ghidra"]),
+            ("ghidra-processors", config["ghidra"]),
+            ("openjdk-29-jdk-headless", config["jdk"]),
+        ]:
+            got = run(["dpkg-query", "-W", "-f=${Version}", pkg]).strip()
+            require(got == want, f"wrong {pkg} {got}")
+    else:
+        from .bootstrap import HOST, package
+
+        require(
+            sha256(package("ghidra")) == HOST["sha256"], "official distribution digest mismatch"
+        )
+    inputs = {}
+    for name, digest in config["installed"].items():
+        paths = list((root / "Ghidra").rglob(name))
+        require(len(paths) == 1 and sha256(paths[0]) == digest, f"{host}: wrong {name}")
+        inputs[name] = digest
+    write_json(REPORTS / f"language-{host}.json", inputs)
+
+
 def installed(zip_path, host, backend, *, agent=None, extra=None):
     jdk, install, jars = classpath(host)
+    validate_host(host, install)
     report = REPORTS / f"host-{host}-{backend}.log"
     with screen(backend) as env, tempfile.TemporaryDirectory(prefix="ghidrarax-profile-") as d:
         env.update(
@@ -129,36 +155,61 @@ def compile_path():
 
 def java_tests():
     import xml.etree.ElementTree as ET
+    from collections import defaultdict
 
     suites = toml(ROOT / "ci/stage.toml")["java"]["tests"]
-    counts = {}
-    for path in (EXTENSION / "build/test-results/test").glob("TEST-*.xml"):
+    base = EXTENSION / "build/test-results"
+    results = defaultdict(list)
+    reports = [
+        *sorted((base / "test").glob("TEST-*.xml")),
+        base / "ghidraTest/TEST-junit-jupiter.xml",
+    ]
+    for path in reports:
         suite = ET.parse(path).getroot()
-        name = suite.get("name")
-        require(name in suites and name not in counts, f"unexpected Java suite {name}")
         cases = suite.findall("testcase")
-        observed = {x.get("name").removesuffix("()") for x in cases}
         require(
-            len(observed) == len(cases) == len(suites[name]) > 0 and observed == set(suites[name]),
-            f"{name}: JUnit case mismatch {observed ^ set(suites[name])}",
+            len(cases) == int(suite.get("tests")) > 0
+            and all(suite.get(k) == "0" for k in ("errors", "failures", "skipped")),
+            f"{path.name}: failed, empty or skipped Java tests",
         )
+        for case in cases:
+            name = case.get("classname")
+            require(
+                not any(case.find(tag) is not None for tag in ("failure", "error", "skipped")),
+                f"{name}: non-passing Java test",
+            )
+            results[name].append(case.get("name").removesuffix("()"))
+    require(
+        results.keys() == suites.keys(),
+        f"JUnit suite inventory mismatch: {results.keys() ^ suites.keys()}",
+    )
+    for name, cases in results.items():
         require(
-            all(suite.get(k) == "0" for k in ("errors", "failures", "skipped")),
-            f"{name}: failed or skipped test",
+            len(cases) == len(suites[name]) and set(cases) == set(suites[name]),
+            f"{name}: JUnit case mismatch",
         )
-        counts[name] = len(cases)
-    require(counts.keys() == suites.keys(), f"missing JUnit suite {counts.keys() ^ suites.keys()}")
-    return counts
+    return {name: len(cases) for name, cases in results.items()}
+
+
+def host_tests(agent=None):
+    gradle("ghidraTest", env={"RAX_HOST_AGENT": agent} if agent else {}, log="pcode-guest")
 
 
 def test():
     run(["cargo", "build", "--locked", "--offline", "-p", "rax-worker"], timeout=900)
     gradle("test", "--rerun-tasks", log="junit")
+    host_tests()
     return java_tests()
 
 
 def package_files():
     return {
+        **{
+            "GhidraRAX/licenses/unicorn/" + n: ROOT / "licenses/unicorn" / n
+            for n in ("NOTICE.md", "COPYING.LESSER", "COPYING.LIB-2.0", "RELINK.md")
+        },
+        "GhidraRAX/licenses/unicorn/unicorn.rs": ROOT
+        / "crates/rax-core/src/domain/instruction/unicorn.rs",
         "GhidraRAX/Module.manifest": EXTENSION / "Module.manifest",
         "GhidraRAX/lib/GhidraRAX-src.zip": EXTENSION / "build/tmp/src/GhidraRAX-src.zip",
         "GhidraRAX/licenses/LICENSE": ROOT / "LICENSE",

@@ -1,0 +1,21 @@
+# The regression set is independent of the decoding rules. All coordinates must match.
+[branch]
+architectures = ["x86-64", "AArch64"]
+min_precision = 1.0
+min_recall = 1.0
+max_false_positives = 0
+unknown_is_negative = false
+
+[strings]
+architectures = ["x86-64", "AArch64"]
+min_precision = 1.0
+min_recall = 1.0
+max_false_positives = 0
+unknown_is_negative = false
+
+[fields]
+architectures = ["x86-64", "AArch64"]
+min_precision = 1.0
+min_recall = 1.0
+max_false_positives = 0
+unknown_is_negative = false

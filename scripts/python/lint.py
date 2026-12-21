@@ -48,6 +48,9 @@ def targets():
         "java-extension": [
             p for p in inventory if p.suffix == ".java" and p.parts[0] in {"extension", "tests"}
         ],
+        "rust-review": [
+            p for p in inventory if p.parts[:2] == ("tests", "fixtures") and p.suffix == ".rs"
+        ],
         "shell": shell_files(ROOT),
         "links": markdown,
         "svg": [p for p in inventory if p.suffix == ".svg"],
@@ -108,6 +111,7 @@ def check():
             "-c",
             ROOT / "ci/checkstyle.xml",
         ],
+        "rust-review": ["rustfmt", "--edition", "2024", "--check"],
         "rustfmt": ["cargo", "rax-fmt"],
         "clippy": ["cargo", "rax-clippy"],
         "clippy-all": ["cargo", "rax-clippy-all"],
@@ -158,6 +162,8 @@ def check():
                     "compileTestJava",
                     "checkstyleMain",
                     "checkstyleTest",
+                    "compileHostTestJava",
+                    "checkstyleHostTest",
                     log="gradle-lint",
                 )
             if name in ("rustfmt", "clippy", "clippy-all"):

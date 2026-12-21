@@ -12,7 +12,10 @@ import ghidrarax.application.execution.Model.Location;
 import ghidrarax.application.execution.Model.Snapshot;
 import ghidrarax.application.execution.Model.Target;
 import ghidrarax.application.execution.Session;
-import ghidrarax.infrastructure.guest.FixtureGuest;
+import ghidrarax.application.execution.Inputs;
+import ghidrarax.application.execution.Model.Cell;
+import java.util.List;
+import ghidrarax.infrastructure.guest.PcodeGuest;
 import ghidrarax.infrastructure.ipc.WorkerClient;
 import ghidrarax.presentation.execution.RunPanel;
 import java.io.IOException;
@@ -79,7 +82,7 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
                 range.getMaxAddress().next().getOffset());
             Binding binding = new Binding(program,target);
             active = binding;
-            tasks.execute(() -> binding.execute("open"));
+            tasks.execute(() -> binding.execute("open",List.of()));
         } catch (IllegalArgumentException failure) {
             panel.status(failure.getMessage());
         }
@@ -89,10 +92,17 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
         Binding binding = active;
         if (binding == null) {
             panel.clear();
+        } else if (command.equals("apply")) {
+            try {
+                var seeds=Inputs.parse(binding.target.language(),panel.inputs());
+                tasks.execute(() -> binding.execute("apply",seeds));
+            } catch (IllegalArgumentException invalid) {
+                panel.status(invalid.getMessage());
+            }
         } else if (command.equals("cancel")) {
             binding.guard.cancel();
         } else {
-            tasks.execute(() -> binding.execute(command));
+            tasks.execute(() -> binding.execute(command,List.of()));
         }
     }
 
@@ -150,10 +160,10 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
                 Files.readString(home.resolve("data/build-info.json")),this::navigate,
                 backend -> update(() -> panel.status("Inspector " + backend)));
             last = worker.open(target);
-            session = new Session(target,worker,new FixtureGuest(target));
+            session = new Session(target,worker,new PcodeGuest(program,target,java.util.List.of()));
         }
 
-        void execute(String command) {
+        void execute(String command, List<Cell> seeds) {
             try {
                 if (!current()) {
                     update(() -> panel.status("Program changed. Select the range again."));
@@ -161,13 +171,17 @@ public final class GhidraRAXPlugin extends ProgramPlugin {
                 }
                 if (command.equals("open")) {
                     start();
+                } else if (command.equals("apply")) {
+                    last = worker.request("reset");
+                    worker.inputs(seeds);
+                    session = new Session(target,worker,new PcodeGuest(program,target,seeds));
                 } else if (command.equals("inspect")) {
                     worker.inspect();
                     return;
                 } else {
                     guard.start();
                     try {
-                        last = session.execute(command,16,() -> guard.stopped(current()));
+                        last = session.execute(command,100_000,() -> guard.stopped(current()));
                     } finally {
                         guard.finish();
                     }

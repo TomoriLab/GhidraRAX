@@ -96,7 +96,7 @@ class CoreTests(unittest.TestCase):
         cfg = toml(ROOT / "ci/third-party.toml")
         source = cfg["ports"]["qemu"]
         self.assertEqual(source["status"], "ported")
-        self.assertEqual(cfg["ports"]["unicorn"]["status"], "pending")
+        self.assertEqual(cfg["ports"]["unicorn"]["status"], "local-verification")
         for field in ("destination", "ranges", "modified", "inputs", "tests", "distribution"):
             bad = deepcopy(cfg)
             del bad["ports"]["qemu"][field]

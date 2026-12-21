@@ -26,13 +26,19 @@ tasks.withType(JavaCompile).configureEach {
 
 test {
     useJUnitPlatform()
+    def profile = layout.buildDirectory.dir("test-profile").get().asFile
+    systemProperty 'user.home', profile.absolutePath
+    systemProperty 'rax.ghidra', host.absolutePath
+    environment 'XDG_CONFIG_HOME', new File(profile, 'config').absolutePath
+    environment 'XDG_CACHE_HOME', new File(profile, 'cache').absolutePath
+    doFirst { profile.mkdirs() }
     systemProperty 'rax.root', file('..').absolutePath
     if (System.getenv('RAX_JAVA_AGENT')) {
         jvmArgs System.getenv('RAX_JAVA_AGENT')
     }
 }
 
-['main', 'test'].each { part ->
+['main', 'test', 'hostTest'].each { part ->
     tasks.register("checkstyle" + part.capitalize(), JavaExec) {
         classpath = files(checks)
         mainClass = 'com.puppycrawl.tools.checkstyle.Main'
@@ -59,6 +65,10 @@ if (metadataFile) {
             into 'GhidraRAX/os/linux_x86_64'
             filePermissions { unix('0755') }
         }
+        from(file('../licenses/unicorn')) { into 'GhidraRAX/licenses/unicorn' }
+        from(file('../crates/rax-core/src/domain/instruction/unicorn.rs')) {
+            into 'GhidraRAX/licenses/unicorn'
+        }
         from(file('../LICENSE')) { into 'GhidraRAX/licenses' }
         from(file('../ci/third-party.toml')) { into 'GhidraRAX/licenses' }
         from(file('../crates/rax-core/src/domain/instruction/qemu.rs')) { into 'GhidraRAX/licenses' }
@@ -81,3 +91,32 @@ tasks.withType(AbstractArchiveTask).configureEach {
     preserveFileTimestamps = false
     reproducibleFileOrder = true
 }
+
+// Ghidra installs its own serialization filter before any ObjectInputStream is created.
+// The Gradle Test Worker initializes one first, so launch this suite in a private JVM.
+sourceSets {
+    hostTest {
+        compileClasspath += sourceSets.test.compileClasspath
+        runtimeClasspath += sourceSets.test.runtimeClasspath
+    }
+}
+tasks.register('ghidraTest',JavaExec) {
+    dependsOn hostTestClasses
+    classpath = sourceSets.hostTest.runtimeClasspath
+    mainClass = 'org.junit.platform.console.ConsoleLauncher'
+    def profile = layout.buildDirectory.dir("host-test-profile").get().asFile
+    def results = layout.buildDirectory.dir("test-results/ghidraTest").get().asFile
+    systemProperty 'user.home', profile.absolutePath
+    systemProperty 'rax.ghidra', host.absolutePath
+    systemProperty 'rax.root', file('..').absolutePath
+    environment 'XDG_CONFIG_HOME', new File(profile, 'config').absolutePath
+    environment 'XDG_CACHE_HOME', new File(profile, 'cache').absolutePath
+    if (System.getenv('RAX_HOST_AGENT')) {
+        jvmArgs System.getenv('RAX_HOST_AGENT')
+    }
+    doFirst { profile.mkdirs(); results.mkdirs() }
+    args 'execute','--disable-ansi-colors','--details=summary',
+         '--select-class=ghidrarax.infrastructure.guest.InstructionTest',
+         '--reports-dir=' + results.absolutePath
+}
+check.dependsOn ghidraTest

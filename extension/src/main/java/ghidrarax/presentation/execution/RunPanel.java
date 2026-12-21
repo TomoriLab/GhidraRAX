@@ -19,6 +19,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
+import javax.swing.JTextField;
 import javax.swing.JToggleButton;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.AbstractTableModel;
@@ -29,7 +30,9 @@ public final class RunPanel extends JPanel {
     private final JLabel status = new JLabel();
     private final JLabel next = new JLabel();
     private final JToggleButton header = new JToggleButton("Execution history",true);
+    private final JTextField inputs = new JTextField();
     private final JTextArea raw = new JTextArea();
+    private transient List<Note> notes = List.of();
     private final Steps rows = new Steps();
     private final JTable table = new JTable(rows);
     private final JToggleButton changed = new JToggleButton("Changes only");
@@ -49,6 +52,20 @@ public final class RunPanel extends JPanel {
             bar.add(button);
         }
         top.add(bar);
+        JPanel form = new JPanel(new BorderLayout(6,0));
+        inputs.setName("inputs");
+        inputs.setToolTipText("RAX=0x10 EDI=1   or   X0=0x10 W1=1");
+        var label=new JLabel("Inputs");
+        label.setLabelFor(inputs);
+        label.setForeground(accent(0x674292,0xc3b2d5));
+        form.add(label,BorderLayout.WEST);
+        form.add(inputs,BorderLayout.CENTER);
+        var apply=new JButton("Apply and reset");
+        apply.setName("apply");
+        apply.addActionListener(event -> commands.accept("apply"));
+        inputs.addActionListener(event -> apply.doClick(0));
+        form.add(apply,BorderLayout.EAST);
+        top.add(form);
         JPanel summary = new JPanel(new BorderLayout());
         header.setName("history");
         header.setHorizontalAlignment(JToggleButton.LEADING);
@@ -117,11 +134,27 @@ public final class RunPanel extends JPanel {
             .append(step.change().route()).append('\n');
         if (!changed.isSelected()) {
             for (Cell value : step.input().reads()) {
-                content.append("Read    ").append(display(value)).append('\n');
+                if (notes.stream().anyMatch(info -> info.sequence()==step.sequence() &&
+                        info.reads().contains(value.name()))) {
+                    content.append("Read    ").append(display(value)).append('\n');
+                }
             }
         }
         for (Cell value : step.change().writes()) {
             content.append("Write   ").append(display(value)).append('\n');
+        }
+        for (Note note : notes) {
+            if (note.sequence()!=step.sequence()) {
+                continue;
+            }
+            if (note.condition()!=null) {
+                content.append(note.condition()).append(note.taken() ? " · taken" : " · fallthrough")
+                    .append(note.producer()==null ? " · entry" : " · from #" + note.producer())
+                    .append(" · visits ").append(note.visits()).append('\n');
+            }
+            if (!note.assumptions().isEmpty()) {
+                content.append("Assumptions   ").append(String.join(", ",note.assumptions())).append('\n');
+            }
         }
         raw.setText(content.toString());
         raw.setCaretPosition(0);
@@ -129,6 +162,7 @@ public final class RunPanel extends JPanel {
 
     public void showRun(Snapshot snapshot) {
         header.setText("Run #" + snapshot.run() + "    " + snapshot.confirmed() + " confirmed");
+        notes = snapshot.notes();
         rows.steps = snapshot.steps();
         rows.fireTableDataChanged();
         if (!rows.steps.isEmpty()) {
@@ -143,6 +177,8 @@ public final class RunPanel extends JPanel {
     public void status(String message) { status.setText(message); }
 
     public void clear() {
+        inputs.setText("");
+        notes = List.of();
         rows.steps = List.of();
         rows.fireTableDataChanged();
         raw.setText("");
@@ -150,6 +186,8 @@ public final class RunPanel extends JPanel {
         header.setText("Execution history");
         status("Select a contiguous instruction range in the Listing.");
     }
+
+    public String inputs() { return inputs.getText(); }
 
     public String details() { return raw.getText(); }
 

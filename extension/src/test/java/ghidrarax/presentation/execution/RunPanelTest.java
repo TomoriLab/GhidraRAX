@@ -66,4 +66,21 @@ public final class RunPanelTest {
             assertTrue(view.details().isEmpty());
         });
     }
+    @Test public void conditionUsesReadSetAndConfirmedProducer() throws Exception {
+        SwingUtilities.invokeAndWait(()->{
+            var panel=new RunPanel(command -> {});
+            var input=new Input(32,List.of(116,4),List.of(Cell.constant("ZF",1,1),Cell.constant("PF",1,0)));
+            var jump=new Step(2,input,new Change(38,"ghidra","jz",List.of()));
+            for (boolean taken:List.of(true,false)) {
+                var first=new Note(1,null,null,null,List.of(),1,List.of());
+                var branch=new Note(2,taken?Long.valueOf(1):null,"ZF",taken,
+                    List.of("RDI (manual)"),1,List.of("ZF"));
+                panel.showRun(new Snapshot(3,2,2,"Paused",38,List.of(jump),List.of(first,branch)));
+                assertTrue(panel.details().contains("Read    ZF"));
+                assertFalse(panel.details().contains("PF"));
+                assertTrue(panel.details().contains(taken?"from #1":"entry"));
+                assertTrue(panel.details().contains("RDI (manual)"));
+            }
+        });
+    }
 }

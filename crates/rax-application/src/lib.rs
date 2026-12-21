@@ -11,3 +11,5 @@ pub use rax_analysis::{Observation, StepRef, TraceIndex};
 pub use rax_core::{
     Architecture, Cause, Command, ExecutionSession, MaskedValue, RunId, State, Stop, UnknownRange,
 };
+
+pub use rax_core::{Cell, Change, HostEffects, Input, Route};

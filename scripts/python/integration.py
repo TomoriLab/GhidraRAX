@@ -239,3 +239,159 @@ def children(worker):
     path = f"/proc/{worker.pid}/task/{worker.pid}/children"
     with open(path) as stream:
         return stream.read().split()
+
+
+def branch_evidence(folder, env):
+    """Exercise the branch display using synthetic host observations."""
+
+    with session(folder, env, "branch") as (worker, call):
+        target = {
+            "session": 1,
+            "revision": 4,
+            "program": "branch",
+            "space": "ram",
+            "language": "x86:LE:64:default",
+            "address_bits": 64,
+            "byte_order": "little",
+            "start": "0x0000000000401000",
+            "end": "0x0000000000401100",
+        }
+        call("open", "snapshot", target=target, run=16)
+        call("inputs", "ok", session=1, run=16, manual=["RDI"])
+        key = {"session": 1, "run": 16, "request": 1}
+        view = call("request", "snapshot", key=key, command="run")["view"]
+        steps = []
+        pc = view["pc"]
+        reads = [
+            {
+                "name": "RDI",
+                "version": 0,
+                "value": {
+                    "width": 64,
+                    "bits": "0x0000000000000000",
+                    "known": "0xffffffffffffffff",
+                    "unknown": [],
+                },
+            }
+        ]
+        for seq, code in enumerate(([0x85, 0xFF], [0x74, 4]), start=1):
+            data = {"pc": pc, "code": code, "reads": reads}
+            step = call("decide", "decision", key=key, sequence=seq, input=data)["step"]
+            steps.append(step)
+            writes = step["change"]["writes"]
+            names = [w["name"] for w in writes] + ["PC"]
+            result = call(
+                "observed",
+                "verified",
+                key=key,
+                step=step,
+                monitored=True,
+                applications=1,
+                executions=1,
+                loads=[],
+                writes=names,
+            )
+            require(result["entered"] == result["returned"] == 0, "Ghidra route used a port")
+            pc = step["change"]["next_pc"]
+            reads = writes
+        call("save", "receipt", key=key, version=view["version"], steps=steps, stop="complete")
+        view = call("status", "snapshot")["view"]
+        note = view["notes"][-1]
+        require(
+            note
+            == {
+                "sequence": 2,
+                "producer": 1,
+                "condition": "ZF",
+                "taken": True,
+                "reads": ["ZF"],
+                "assumptions": ["RDI (manual)"],
+                "visits": 1,
+            },
+            "unbound branch evidence",
+        )
+        id = {"session": 1, "run": 16, "sequence": 1}
+        call("show")
+        require(read(worker.stdout, 20)["confirmed"] == 2, "empty branch view")
+        window = run(
+            ["xdotool", "search", "--name", "^GhidraRAX Inspector$"], env=env
+        ).splitlines()[0]
+        run(["xdotool", "windowfocus", "--sync", window], env=env)
+        time.sleep(0.2)
+        if env.get("RAX_TEST_CAPTURE"):
+            run(["import", "-window", window, env["RAX_TEST_CAPTURE"]], env=env)
+        run(["xdotool", "key", "p"], env=env)
+        time.sleep(0.15)
+        require(call("status", "snapshot")["view"]["pinned"] == id, "producer not selected")
+        run(["xdotool", "key", "p"], env=env)
+        run(["xdotool", "key", "End"], env=env)
+        time.sleep(0.18)
+        run(["xdotool", "mousemove", "--window", window, "120", "502", "click", "1"], env=env)
+        time.sleep(0.15)
+        require(call("status", "snapshot")["view"]["pinned"] == id, "click did not select producer")
+        call("close")
+        call("request", "snapshot", key=key | {"request": 2}, command="reset")
+        call("navigate", "error", id=id)
+        call("show")
+        event = read(worker.stdout, 20)
+        require(
+            event
+            == {
+                "op": "presented",
+                "backend": env["XDG_SESSION_TYPE"]
+                .replace("x11", "X11")
+                .replace("wayland", "Wayland"),
+                "selected": id,
+                "confirmed": 0,
+            },
+            "reopened history lost its active run",
+        )
+        call("close")
+        call("follow", "snapshot")
+        key = {"session": 1, "run": 17, "request": 3}
+        call("inputs", "ok", session=1, run=17, manual=["ZF"])
+        before = call("request", "snapshot", key=key, command="step")["view"]
+        zero = {
+            "name": "ZF",
+            "version": 1,
+            "value": {
+                "width": 1,
+                "bits": "0x0000000000000000",
+                "known": "0x0000000000000001",
+                "unknown": [],
+            },
+        }
+        data = {"pc": before["pc"], "code": [0x74, 4], "reads": [zero]}
+        step = call("decide", "decision", key=key, sequence=1, input=data)["step"]
+        call(
+            "observed",
+            "verified",
+            key=key,
+            step=step,
+            monitored=True,
+            applications=1,
+            executions=1,
+            loads=[],
+            writes=["PC"],
+        )
+        call("save", "receipt", key=key, steps=[step], version=before["version"], stop=None)
+        note = call("status", "snapshot")["view"]["notes"][0]
+        require(
+            note["producer"] is None and note["taken"] is False,
+            "input should have no producing instruction",
+        )
+        call("show")
+        require(read(worker.stdout, 20)["confirmed"] == 1, "missing input condition")
+        time.sleep(0.2)
+        window = run(
+            ["xdotool", "search", "--name", "^GhidraRAX Inspector$"], env=env
+        ).splitlines()[0]
+        run(["xdotool", "mousemove", "--window", window, "120", "502", "click", "1"], env=env)
+        require(call("status", "snapshot")["view"]["pinned"] is None, "synthetic source step")
+        call("close")
+    return 2
+
+
+def branches(folder, extra=None):
+    with screen("X11") as env:
+        return branch_evidence(folder, env | (extra or {}))

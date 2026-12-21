@@ -2,7 +2,7 @@
 name = "rax-core"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license = "MIT AND LGPL-2.1-or-later"
 description = "Pure execution and uncertainty rules for GhidraRAX"
 publish = false
 

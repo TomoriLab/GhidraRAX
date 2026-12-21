@@ -18,7 +18,19 @@ METRICS = ("lines", "functions", "regions", "branches")
 JAVA_METRICS = ("LINE", "METHOD", "INSTRUCTION", "BRANCH")
 NIGHTLY = RUST["versions"]["nightly"]
 JAVA_TOOL = "JaCoCo-" + toml(ROOT / "ci/toolchains.toml")["versions"]["jacoco"]
-SEMANTIC_SUITES = ("values", "bitwise", "ports", "execution", "trace")
+SEMANTIC_SUITES = (
+    "values",
+    "bitwise",
+    "ports",
+    "execution",
+    "trace",
+    "instructions",
+    "native",
+    "history",
+    "arithmetic",
+    "provenance",
+    "evidence",
+)
 DISPLAY_UNIT = "display"
 ALLOWED_EXTERNAL = {"rax-ui": {"gpui", "gpui_platform"}, "rax-protocol": {"serde", "serde_json"}}
 
@@ -130,7 +142,7 @@ def workspace():
     for name, package in members.items():
         require(
             package["publish"] == []
-            and package["license"] == "MIT"
+            and package["license"] == ("MIT AND LGPL-2.1-or-later" if name == "rax-core" else "MIT")
             and package["edition"] == "2024",
             f"{name}: unexpected Cargo publication, license or edition",
         )

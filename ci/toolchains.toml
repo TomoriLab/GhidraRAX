@@ -55,10 +55,21 @@ jdk = "tools.jdk"
 archive = "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip"
 sha256 = "2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67"
 
+[hosts.official.installed]
+"Emulation.jar" = "6e210d6879adaf4af42a37079421018c5989e805f11125a3ddf4fa495f676367"
+"x86-64.sla" = "de384b094f2a72cf0f91a9e5de4d171237b9fb39a21fcad916a32abeffed1e19"
+"ia.sinc" = "32a723931726561212b1f51c05d0d4324e880c4a49958e16bdc80e5066e98115"
+"AARCH64.sla" = "7d48076e27f5cd81d24be3dbbf21ea2e5cc3b84f9559e03e6446908d19f804c5"
+
 [hosts.debian]
+image = "debian@sha256:06889db0e48042b40d026b4505858812e4cb29f5cf7822189bb5be6522b4bee0"
 ghidra = "12.2+ds3-1"
 jdk = "29~3ea-1"
 [hosts.debian.archives]
+"ghidra-decompiler_12.2+ds3-1_amd64.deb" = "2f53f9506374c07c42c302710bab39ca5455d3e6fe40cd6e3e96457992757322"
+"ghidra-demangler-gnu_12.2+ds3-1_amd64.deb" = "6b98df88f36789c6b1ccdca5e8d4a01ae52782b4334b8fec721a9fa9ae2a88e0"
+"openjdk-29-jdk_29~3ea-1_amd64.deb" = "a0707c9a14e583f4b3835e26de345e6f16cf56125ae4e2eb1740aa374afeb622"
+"openjdk-29-jre_29~3ea-1_amd64.deb" = "47627134f68f40542dd53dfad9f58e9e19152f47e4ffa004e51b1ea50b9adf6d"
 "ghidra_12.2+ds3-1_amd64.deb" = "75af6808a49d0061c99619037b50722db17fb17a3d8b76d8522100412ff04169"
 "libghidra-java_12.2+ds3-1_all.deb" = "4f266f1df4b10e4d5583745324709d261d6c6d1bb5a060a92e6269327d03f2ad"
 "ghidra-processors_12.2+ds3-1_all.deb" = "2b683847b1e97a99209503157676d2edfa537bfea70867f38a98c63fa9195e16"

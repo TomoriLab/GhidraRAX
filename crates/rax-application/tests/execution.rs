@@ -2,7 +2,7 @@ use rax_application::*;
 #[derive(Default)]
 struct Store {
     version: u64,
-    saves: usize,
+    saves: std::rc::Rc<std::cell::Cell<usize>>,
     fail: bool,
     reject_non_run: bool,
 }
@@ -18,7 +18,7 @@ impl SessionRepository for Store {
                 self.fail = false;
                 return Err(Rejection::Storage);
             }
-            self.saves += 1;
+            self.saves.set(self.saves.get() + 1);
         }
         self.version = after.version;
         Ok(())
@@ -35,7 +35,7 @@ fn target() -> Target {
         end: 0x1100,
     }
 }
-fn session(fail: bool) -> Service<Store> {
+fn session(fail: bool) -> Service {
     Service::new(
         target(),
         16,
@@ -71,7 +71,7 @@ fn input(pc: u64) -> Input {
         ],
     }
 }
-fn steps(s: &mut Service<Store>, key: Key, n: u64) -> Batch {
+fn steps(s: &mut Service, key: Key, n: u64) -> Batch {
     let start = s.status();
     let mut pc = start.pc;
     let mut steps = vec![];
@@ -93,7 +93,9 @@ fn steps(s: &mut Service<Store>, key: Key, n: u64) -> Batch {
 
 #[test]
 fn one_request_can_commit_multiple_batches_exactly_once() {
-    let mut s = session(false);
+    let repository = Store::default();
+    let saved = repository.saves.clone();
+    let mut s = Service::new(target(), 16, repository).unwrap();
     let k = key(1);
     let started = s.request(k, Command::Run).unwrap();
     assert_eq!(started.state, State::Running, "run-accepted");
@@ -108,7 +110,7 @@ fn one_request_can_commit_multiple_batches_exactly_once() {
     assert_eq!(s.query(first.id), Ok(first));
     assert_eq!(s.save(a.clone()), Ok(first));
     assert_eq!(s.status().confirmed, 4);
-    assert_eq!(s.repository().saves, 2);
+    assert_eq!(saved.get(), 2);
     assert_eq!(s.records(16).len(), 4);
     assert_eq!(s.records(16)[2].input.pc, 0x1008);
     for index in 0..2 {

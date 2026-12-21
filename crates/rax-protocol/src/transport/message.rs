@@ -100,7 +100,20 @@ pub struct Step {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Note {
+    pub reads: Vec<String>,
+    pub sequence: u64,
+    pub producer: Option<u64>,
+    pub condition: Option<String>,
+    pub taken: Option<bool>,
+    pub assumptions: Vec<String>,
+    pub visits: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct View {
+    pub notes: Vec<Note>,
     pub target: Target,
     pub run: u64,
     pub state: String,
@@ -115,6 +128,11 @@ pub struct View {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Packet {
+    Inputs {
+        session: u64,
+        run: u64,
+        manual: Vec<String>,
+    },
     Presented {
         backend: String,
         selected: Option<StepId>,
@@ -141,6 +159,38 @@ pub enum Packet {
     Decision {
         key: Key,
         step: Step,
+    },
+    Observed {
+        key: Key,
+        step: Step,
+        monitored: bool,
+        executions: u32,
+        applications: u32,
+        writes: Vec<String>,
+        loads: Vec<String>,
+    },
+    Verified {
+        key: Key,
+        sequence: u64,
+        entered: u8,
+        returned: u8,
+    },
+    Abandon {
+        key: Key,
+        sequence: u64,
+    },
+    Audit {
+        id: StepId,
+    },
+    Evidence {
+        id: StepId,
+        entered: u8,
+        returned: u8,
+        monitored: bool,
+        executions: u32,
+        applications: u32,
+        writes: Vec<String>,
+        loads: Vec<String>,
     },
     Applied {
         key: Key,

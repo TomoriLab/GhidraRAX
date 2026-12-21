@@ -1,4 +1,4 @@
-use crate::{Architecture, Command, MaskedValue, State, Stop};
+use crate::{Architecture, Change, Command, HostEffects, Input, State, Stop};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
@@ -16,32 +16,12 @@ pub struct Key {
     pub run: u64,
     pub request: u64,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Route {
-    Fixture,
-    RustPort,
-    Ghidra,
-    GhidraCorrected,
-    Synthesized,
-}
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Cell {
-    pub name: String,
-    pub version: u64,
-    pub value: MaskedValue,
-}
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Input {
-    pub pc: u64,
-    pub code: Vec<u8>,
-    pub reads: Vec<Cell>,
-}
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Change {
-    pub next_pc: u64,
-    pub route: Route,
-    pub rule: String,
-    pub writes: Vec<Cell>,
+pub struct Evidence {
+    pub dependencies: std::collections::BTreeSet<String>,
+    pub entered: u8,
+    pub returned: u8,
+    pub host: HostEffects,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {

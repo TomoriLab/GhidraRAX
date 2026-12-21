@@ -92,3 +92,28 @@ class LicenseTests(unittest.TestCase):
         ]:
             with self.subTest(reason=category), self.assertRaisesRegex(CheckError, category):
                 licenses.check_qemu_port(record, original, change)
+
+    def test_approval_scope_cannot_be_inferred_from_an_arithmetic_test(self):
+        data = toml(ROOT / "ci/third-party.toml")
+        for field, new in [
+            ("worker_link", False),
+            ("distribution", True),
+            ("reviewer", "auto"),
+            ("basis", "MIT"),
+            ("revision", "0" * 40),
+            ("ranges", ["1-5"]),
+        ]:
+            with self.subTest(field=field), self.assertRaises(CheckError):
+                modified = deepcopy(data)
+                modified["review"]["x86"][field] = new
+                licenses.check_manifest(modified)
+
+    def test_static_port_requires_corresponding_sources_and_both_notices(self):
+        from scripts.python import ghidra
+
+        files = ghidra.package_files()
+        for name in ("COPYING.LESSER", "COPYING.LIB-2.0", "NOTICE.md", "unicorn.rs", "RELINK.md"):
+            item = "GhidraRAX/licenses/unicorn/" + name
+            with self.subTest(member=item):
+                self.assertIn(item, files)
+                self.assertTrue(files[item].is_file())

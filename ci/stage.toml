@@ -1,4 +1,4 @@
-ci_gate_stage = "1b"
+ci_gate_stage = "2"
 modules = ["rax-core", "rax-analysis", "rax-application", "rax-protocol", "rax-worker", "rax-ui", "extension"]
 languages = ["rust", "java"]
 required_jobs = ["preflight", "architecture", "license-check", "lint", "verification-tests", "semantic-checks", "rust-tests", "java-tests", "integration", "coverage", "package-smoke", "quality-gate"]
@@ -17,6 +17,7 @@ required_files = [
     "README.md",
     "assets/ghidrarax.png",
     "assets/ghidrarax.svg",
+    "ci/analysis.toml",
     "ci/architecture.toml",
     "ci/checkstyle.xml",
     "ci/plan.markdownlint-cli2.jsonc",
@@ -25,6 +26,9 @@ required_files = [
     "ci/third-party.toml",
     "ci/toolchains.toml",
     "crates/rax-analysis/Cargo.toml",
+    "crates/rax-analysis/src/domain/flow.rs",
+    "crates/rax-analysis/src/domain/memory.rs",
+    "crates/rax-analysis/src/domain/quality.rs",
     "crates/rax-analysis/src/domain/trace.rs",
     "crates/rax-analysis/src/lib.rs",
     "crates/rax-application/Cargo.toml",
@@ -34,8 +38,12 @@ required_files = [
     "crates/rax-application/src/lib.rs",
     "crates/rax-core/Cargo.toml",
     "crates/rax-core/src/domain/execution/session.rs",
+    "crates/rax-core/src/domain/instruction/arm.rs",
     "crates/rax-core/src/domain/instruction/contracts.rs",
+    "crates/rax-core/src/domain/instruction/cpu.rs",
     "crates/rax-core/src/domain/instruction/qemu.rs",
+    "crates/rax-core/src/domain/instruction/unicorn.rs",
+    "crates/rax-core/src/domain/instruction/x86.rs",
     "crates/rax-core/src/domain/value/masked.rs",
     "crates/rax-core/src/domain/value/operand.rs",
     "crates/rax-core/src/lib.rs",
@@ -73,7 +81,10 @@ required_files = [
     "extension/gradlew",
     "extension/settings.gradle",
     "extension/src/main/java/ghidrarax/application/execution/Guest.java",
+    "extension/src/main/java/ghidrarax/application/execution/Inputs.java",
+    "extension/src/main/java/ghidrarax/application/execution/InstrumentedGuest.java",
     "extension/src/main/java/ghidrarax/application/execution/Model.java",
+    "extension/src/main/java/ghidrarax/application/execution/NativePort.java",
     "extension/src/main/java/ghidrarax/application/execution/RunGuard.java",
     "extension/src/main/java/ghidrarax/application/execution/Session.java",
     "extension/src/main/java/ghidrarax/application/execution/WorkerPort.java",
@@ -81,10 +92,14 @@ required_files = [
     "extension/src/main/java/ghidrarax/domain/session/ProgramRevision.java",
     "extension/src/main/java/ghidrarax/domain/value/Knowledge.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/FixtureGuest.java",
+    "extension/src/main/java/ghidrarax/infrastructure/guest/Observer.java",
+    "extension/src/main/java/ghidrarax/infrastructure/guest/PcodeGuest.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/Frames.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/Messages.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/WorkerClient.java",
     "extension/src/main/java/ghidrarax/presentation/execution/RunPanel.java",
+    "licenses/unicorn/NOTICE.md",
+    "licenses/unicorn/RELINK.md",
     "pyproject.toml",
     "rust-toolchain.toml",
     "scripts/java/ArchiveMetadata.java",
@@ -99,6 +114,7 @@ required_files = [
     "scripts/python/checks.py",
     "scripts/python/common.py",
     "scripts/python/coverage.py",
+    "scripts/python/debian.py",
     "scripts/python/desktop.py",
     "scripts/python/displays.py",
     "scripts/python/distribution.py",
@@ -112,6 +128,7 @@ required_files = [
     "scripts/python/product.py",
     "scripts/python/red.py",
     "scripts/python/reference.py",
+    "scripts/python/relink.py",
     "scripts/python/semantics.py",
     "scripts/python/series.py",
     "scripts/python/version.py",
@@ -121,13 +138,19 @@ required_files = [
     "scripts/sh/check-semantics.sh",
     "scripts/sh/check-version.sh",
     "scripts/sh/lint.sh",
+    "scripts/sh/test-debian.sh",
     "scripts/sh/verify.sh",
     "uv.lock",
 ]
 required_tests = [
+    "crates/rax-analysis/tests/evidence.rs",
     "crates/rax-analysis/tests/trace.rs",
     "crates/rax-application/tests/execution.rs",
+    "crates/rax-application/tests/native.rs",
+    "crates/rax-application/tests/provenance.rs",
+    "crates/rax-core/tests/arithmetic.rs",
     "crates/rax-core/tests/bitwise.rs",
+    "crates/rax-core/tests/instructions.rs",
     "crates/rax-core/tests/ports.rs",
     "crates/rax-core/tests/session.rs",
     "crates/rax-core/tests/values.rs",
@@ -137,16 +160,25 @@ required_tests = [
     "crates/rax-worker/tests/boundaries.rs",
     "crates/rax-worker/tests/history.rs",
     "crates/rax-worker/tests/worker.rs",
+    "extension/src/hostTest/java/ghidrarax/infrastructure/guest/InstructionTest.java",
+    "extension/src/test/java/ghidrarax/application/execution/BudgetTest.java",
     "extension/src/test/java/ghidrarax/application/execution/GuardTest.java",
+    "extension/src/test/java/ghidrarax/application/execution/InputsTest.java",
     "extension/src/test/java/ghidrarax/application/execution/SessionTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/guest/GuestTest.java",
+    "extension/src/test/java/ghidrarax/infrastructure/guest/ObserverTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/ipc/TransportTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/ipc/WorkerFailureTest.java",
     "extension/src/test/java/ghidrarax/presentation/execution/RunPanelTest.java",
+    "licenses/unicorn/COPYING.LESSER",
+    "licenses/unicorn/COPYING.LIB-2.0",
+    "tests/fixtures/analysis-cases.tsv",
+    "tests/fixtures/branch-proofs.tsv",
     "tests/fixtures/history.json",
     "tests/fixtures/inspector_peer.py",
     "tests/fixtures/smoke.toml",
     "tests/fixtures/step-values.csv",
+    "tests/fixtures/x86/compare.rs",
     "tests/java/HostSmoke.java",
     "tests/js/ui.mjs",
     "tests/python/projects.py",
@@ -169,17 +201,21 @@ required_tests = [
 "Cargo.lock" = "f2e95f353ae168e45e37ed1ceeda4279c8e7fe44e5679e2b6bea79382e5b75dc"
 "ci/architecture.toml" = "8d299a1a8ebea8811419070162dca1267832e6eeb999c3b162a7d69fd5c4f04a"
 "ci/red.toml" = "3ce7612eeaa9219c92494193c4a6283ea317bb188589ae7072310687b8ecc07d"
-"ci/third-party.toml" = "9760734ac11c5047c63c1ea6e00f588da05c52697b204e75a56e32318c6e02e5"
-"ci/toolchains.toml" = "dad7293b4e1ab992d11e36acc45575b0b2a22c1a25252e0ef029313dfc5bd0c9"
+"ci/third-party.toml" = "3f568136da0e82ce155c2f595f5f4a061d09420f0734b7d0a7feef1ce90720e8"
+"ci/toolchains.toml" = "4f6635f75cceb30a8a121dd7b713890c4cc051d1df5507f0ed64f0d1b36fc3f6"
+"crates/rax-core/src/domain/instruction/unicorn.rs" = "a6cc5ed5a6db8070ffa6d7aa066e7b999e87eb312292bcb2b7616de931f82f26"
 "docs/cpu-smoke-cases.csv" = "44d237cf06a83882dbbb644351e26f6b34ebefa8c0402f39bd5406b4fd6c1bbb"
 "docs/engine-port-matrix.csv" = "62a776ca0b7d06d602641319ee4b9beeecf65d8f0635f474e0f3652599e4acb1"
 "extension/gradle/wrapper/gradle-wrapper.jar" = "238e777fcddd7e34f9708186085def2abd6e08e658505b38718d79d74c21abd5"
 "extension/gradle/wrapper/gradle-wrapper.properties" = "e81b90975868be2513ca00d6a5a01303a406a5cb01a306210b887e983e4b17ae"
 "extension/gradlew" = "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59"
+"licenses/unicorn/COPYING.LESSER" = "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+"licenses/unicorn/COPYING.LIB-2.0" = "cc535c21133c895b56b374c8a1dc1eb948d99003ed2b47372069456b62f42b24"
 "rust-toolchain.toml" = "a28f5dcc5cbeb3fe45425efaf10a4bb1a46cd22b50af04328f394b39a3fd1636"
 "tests/fixtures/history.json" = "807badb536b6d74fd41632383274594b997dd7cd09850bad25c028e81517a815"
 "tests/fixtures/smoke.toml" = "4eb975c62e645c229ae4def0d0d08fda633569949552def6cd8291fdb012a758"
 "tests/fixtures/step-values.csv" = "823ab87bed0dac1cd434500ceb6577fa71061fba43550990883abfefc5907ae3"
+"tests/fixtures/x86/compare.rs" = "e019da66215f31e9f29afb0414172033415f7ab076ef744822fe35b0747a17da"
 
 # Each rule is review data. Runtime support must be extracted independently.
 [ports]
@@ -197,6 +233,9 @@ a64_eor_w0_w0_w0 = { language_id = "AARCH64:LE:64:v8A", code_bytes = "0x0000004a
 # Every required control runs under its owning job. Skips are failures.
 [rust]
 sources = [
+    "crates/rax-analysis/src/domain/flow.rs",
+    "crates/rax-analysis/src/domain/memory.rs",
+    "crates/rax-analysis/src/domain/quality.rs",
     "crates/rax-analysis/src/domain/trace.rs",
     "crates/rax-analysis/src/lib.rs",
     "crates/rax-application/src/application/execution/evaluation.rs",
@@ -204,8 +243,12 @@ sources = [
     "crates/rax-application/src/application/execution/service.rs",
     "crates/rax-application/src/lib.rs",
     "crates/rax-core/src/domain/execution/session.rs",
+    "crates/rax-core/src/domain/instruction/arm.rs",
     "crates/rax-core/src/domain/instruction/contracts.rs",
+    "crates/rax-core/src/domain/instruction/cpu.rs",
     "crates/rax-core/src/domain/instruction/qemu.rs",
+    "crates/rax-core/src/domain/instruction/unicorn.rs",
+    "crates/rax-core/src/domain/instruction/x86.rs",
     "crates/rax-core/src/domain/value/masked.rs",
     "crates/rax-core/src/domain/value/operand.rs",
     "crates/rax-core/src/lib.rs",
@@ -234,9 +277,14 @@ declarations = [
 ]
 
 [rust.owners]
+evidence = "rax-analysis"
 trace = "rax-analysis"
 execution = "rax-application"
+native = "rax-application"
+provenance = "rax-application"
+arithmetic = "rax-core"
 bitwise = "rax-core"
+instructions = "rax-core"
 ports = "rax-core"
 session = "rax-core"
 values = "rax-core"
@@ -248,6 +296,15 @@ history = "rax-worker"
 worker = "rax-worker"
 
 [rust.tests]
+evidence = [
+    "branches_keep_the_last_writing_step_and_all_assumptions",
+    "exact_branch_corpus_per_architecture",
+    "missed_items_and_duplicates_are_never_true_negatives",
+    "strings_require_contiguous_known_bytes_and_a_terminator",
+    "do_not_collapse_overlapping_fields",
+    "invalid_sequence_and_unknown_sources_do_not_produce_a_branch",
+    "report_string_and_field_precision_per_architecture",
+]
 trace = [
     "repeated_pc_keeps_each_committed_step",
 ]
@@ -261,6 +318,18 @@ execution = [
     "cancel_during_recovery_never_reopens_the_run",
     "repository_errors_do_not_publish_a_tentative_state",
 ]
+native = [
+    "an_observed_step_cannot_be_confirmed_as_a_fixture",
+    "failed_instruction_discards_only_the_unconfirmed_suffix",
+]
+provenance = [
+    "branch_points_to_the_producer_only_after_storage",
+]
+arithmetic = [
+    "requires_unicorn_sub_and_real_auxiliary_borrow",
+    "every_x86_form_matches_wide_arithmetic_and_preserves_sources",
+    "rejects_missing_operands_and_unregistered_forms_before_execution",
+]
 bitwise = [
     "identical_read_resolves_xor",
     "identity_needs_snapshot_storage_range_and_version",
@@ -268,6 +337,16 @@ bitwise = [
     "exhaustive_six_bit_completions",
     "wide_integer_boundaries_and_known_values",
     "independent_w_registers_do_not_authorize_a_write",
+]
+instructions = [
+    "w_register_identity_uses_the_actual_port",
+    "a_host_must_report_the_exact_effects",
+    "unknown_input_and_partial_register_rules",
+    "rejects_unknown_encodings_aliases_and_overflow",
+    "a_memory_operand_may_not_wrap_the_address_space",
+    "decline_invalid_reads_and_version_wrap_for_each_effect",
+    "branch_offsets_and_stack_arithmetic_are_checked",
+    "arm_flags_match_signed_bounds_and_unsigned_carry",
 ]
 ports = [
     "compares_declared_contracts_with_reviewed_matrix",
@@ -304,6 +383,7 @@ boundaries = [
 ]
 history = [
     "a_pinned_history_is_read_only_after_reset",
+    "audit_records_measured_port_and_host_calls_only_after_commit",
 ]
 worker = [
     "identifies_the_worker_without_a_session",
@@ -314,7 +394,10 @@ worker = [
 [java]
 sources = [
     "extension/src/main/java/ghidrarax/application/execution/Guest.java",
+    "extension/src/main/java/ghidrarax/application/execution/Inputs.java",
+    "extension/src/main/java/ghidrarax/application/execution/InstrumentedGuest.java",
     "extension/src/main/java/ghidrarax/application/execution/Model.java",
+    "extension/src/main/java/ghidrarax/application/execution/NativePort.java",
     "extension/src/main/java/ghidrarax/application/execution/RunGuard.java",
     "extension/src/main/java/ghidrarax/application/execution/Session.java",
     "extension/src/main/java/ghidrarax/application/execution/WorkerPort.java",
@@ -322,24 +405,56 @@ sources = [
     "extension/src/main/java/ghidrarax/domain/session/ProgramRevision.java",
     "extension/src/main/java/ghidrarax/domain/value/Knowledge.java",
     "extension/src/main/java/ghidrarax/infrastructure/guest/FixtureGuest.java",
+    "extension/src/main/java/ghidrarax/infrastructure/guest/Observer.java",
+    "extension/src/main/java/ghidrarax/infrastructure/guest/PcodeGuest.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/Frames.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/Messages.java",
     "extension/src/main/java/ghidrarax/infrastructure/ipc/WorkerClient.java",
     "extension/src/main/java/ghidrarax/presentation/execution/RunPanel.java",
 ]
 test_sources = [
+    "extension/src/hostTest/java/ghidrarax/infrastructure/guest/InstructionTest.java",
+    "extension/src/test/java/ghidrarax/application/execution/BudgetTest.java",
     "extension/src/test/java/ghidrarax/application/execution/GuardTest.java",
+    "extension/src/test/java/ghidrarax/application/execution/InputsTest.java",
     "extension/src/test/java/ghidrarax/application/execution/SessionTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/guest/GuestTest.java",
+    "extension/src/test/java/ghidrarax/infrastructure/guest/ObserverTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/ipc/TransportTest.java",
     "extension/src/test/java/ghidrarax/infrastructure/ipc/WorkerFailureTest.java",
     "extension/src/test/java/ghidrarax/presentation/execution/RunPanelTest.java",
 ]
 
 [java.tests]
+"ghidrarax.infrastructure.guest.InstructionTest" = [
+    "realGuestAndBothEorPaths",
+    "independentUnknownDoesNotExecute",
+    "nativeX86LogicalAndBranch",
+    "bothModesMatchEveryDeclaredCase",
+    "cancelAfterGuestWriteRestoresThePreInstructionState",
+    "partialLoadsAndCallsDoNotLeakState",
+    "stopAtFirstUnresolvedDependencyKeepsPriorCommit",
+    "arithmeticAndNzcvAreComparedOnActualGhidra",
+    "eorFollowedByConcreteConsumer",
+    "repeatedAddressesAreCommittedInBoundedBatches",
+    "addressContextCannotCarryAcrossInstructionBoundaries",
+    "aStoreOverlappingTheFirstCodeByteIsRejected",
+    "declaredTransitionMustAgreeWithWhatGhidraDid",
+    "theCallbackItselfCanStopAnUninitializedAccess",
+    "invalidOrMissingInstructionBytesDoNotAdvance",
+    "staleReadbackClearsPendingCredit",
+    "eightArithmeticFormsAndLahf",
+    "unregisteredFormStopsBeforeExecution",
+]
+"ghidrarax.application.execution.BudgetTest" = [
+    "elapsedBudgetDoesNotCommitTheNextRead",
+]
 "ghidrarax.application.execution.GuardTest" = [
     "cancelOnlyTheActiveExecution",
     "navigationMustMatchEveryCoordinate",
+]
+"ghidrarax.application.execution.InputsTest" = [
+    "parsesWordsAndUnsignedAddresses",
 ]
 "ghidrarax.application.execution.SessionTest" = [
     "selectionAndRangeIdentity",
@@ -352,6 +467,10 @@ test_sources = [
     "restoreBeforePublication",
     "workerAndGuestShareOneExecution",
 ]
+"ghidrarax.infrastructure.guest.ObserverTest" = [
+    "aMissingObserverIsNotEvidenceOfZeroExecutions",
+    "missingOrTruncatedAccessIsRejected",
+]
 "ghidrarax.infrastructure.ipc.TransportTest" = [
     "frameBounds",
     "incompatibleHandshake",
@@ -362,9 +481,11 @@ test_sources = [
     "refusesAlteredKeysAndBatchBounds",
     "timeoutInterruptedWaitAndUnresponsiveChild",
     "lateReceiptAfterRecoveryCannotPoisonTheNextReply",
+    "rejectsWrongExecutionWitnesses",
 ]
 "ghidrarax.presentation.execution.RunPanelTest" = [
     "rendersOnlyCommittedSteps",
+    "conditionUsesReadSetAndConfirmedProducer",
 ]
 
 [suites]
@@ -409,6 +530,8 @@ licenses = [
     "LicenseTests.test_pending_is_not_shippable",
     "LicenseTests.test_simulated_static_distribution",
     "LicenseTests.test_reviewed_qemu_fragments_and_port_are_bound",
+    "LicenseTests.test_approval_scope_cannot_be_inferred_from_an_arithmetic_test",
+    "LicenseTests.test_static_port_requires_corresponding_sources_and_both_notices",
 ]
 lint = [
     "LintTests.test_required_inventory",

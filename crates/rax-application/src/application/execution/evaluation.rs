@@ -7,9 +7,6 @@ pub(super) fn evaluate(target: &Target, input: &Input) -> Outcome<Change> {
     let [left, right] = input.reads.as_slice() else {
         return Err(Rejection::Invalid);
     };
-    if !input.code.is_empty() {
-        return Err(Rejection::Stopped(Stop::Unsupported));
-    }
     let (first, second) = match target.architecture {
         Architecture::Aarch64 => ("W0", "W1"),
         Architecture::X86_64 => ("EAX", "ECX"),

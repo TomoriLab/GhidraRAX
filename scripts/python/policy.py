@@ -24,7 +24,7 @@ BASE_JOBS = frozenset(
         "quality-gate",
     }
 )
-SUPPORTED = "1b"
+SUPPORTED = "2"
 VERIFICATION_SUITES = (
     "entrypoints",
     "core",
@@ -85,13 +85,26 @@ def expected_counts(config):
         },
         "lint": {key: len(paths) for key, paths in lint.targets().items()},
         "verification-tests": verification,
-        "semantic-checks": {**encodings, "semantics": tests["semantics"], **semantic},
+        "semantic-checks": {
+            **encodings,
+            "semantics": tests["semantics"],
+            "port-review": 2,
+            **semantic,
+        },
         "rust-tests": rust,
         "coverage": measurement.denominators(config),
         "java-tests": {key: len(methods) for key, methods in config["java"]["tests"].items()},
-        "integration": {"handshake": 8, "isolation": 7, "lost-peer": 3, "X11": 2, "Wayland": 2},
+        "integration": {
+            "branches": 2,
+            "handshake": 8,
+            "isolation": 7,
+            "lost-peer": 3,
+            "X11": 2,
+            "Wayland": 2,
+        },
         "package-smoke": {
             "zip": 1,
+            "relink": 1,
             **{
                 f"{host}.{backend}": 1
                 for host in distribution.hosts(config)
@@ -172,6 +185,8 @@ def detect(paths: list[Path]) -> Stage:
             or path.parts[0] == "extension"
         ):
             languages.add("java")
+    if Path("extension/src/main/java/ghidrarax/infrastructure/guest/PcodeGuest.java") in paths:
+        return Stage("2", languages)
     if {"rax-ui", "rax-worker"} <= packages and "java" in languages:
         return Stage("1b", languages)
     return Stage("1a" if languages else "0", languages)
@@ -235,7 +250,7 @@ def preflight(
     )
     require(
         not (event == "tag" or ref.startswith("refs/tags/")),
-        "publishing requires stage 2 or higher",
+        "publishing requires stage 2 or higher and a non-development version with release approvals",
     )
     config = toml(root / "ci/stage.toml")
     declared = read_manifest(config)
@@ -285,9 +300,9 @@ def preflight(
                 )
     product.inventory(config, paths)
     jobs = active_jobs(event, base, head, root)
-    excluded = {
-        "desktop-acceptance": "requires release rehearsal or tag at stage 2+",
-    }
+    excluded = {}
+    if "desktop-acceptance" not in jobs:
+        excluded["desktop-acceptance"] = "reserved for release rehearsal or a release candidate"
     if "red-proof" not in jobs:
         excluded["red-proof"] = "only required for a PR changing product inputs"
     require(len(config["ports"]) == 10, "expected ten required encodings")

@@ -58,9 +58,17 @@ public final class Model {
         }
     }
     public record Step(long sequence, Input input, Change change) {}
+    public record Note(long sequence,Long producer,String condition,Boolean taken,
+            List<String> assumptions,long visits,List<String> reads) {
+        public Note { assumptions=List.copyOf(assumptions); reads=List.copyOf(reads); }
+    }
     public record Snapshot(long run, long confirmed, long version, String state, long pc,
-            List<Step> steps) {
+            List<Step> steps,List<Note> notes) {
+        public Snapshot(long run,long confirmed,long version,String state,long pc,List<Step> steps) {
+            this(run,confirmed,version,state,pc,steps,List.of());
+        }
         public Snapshot {
+            notes = List.copyOf(notes);
             steps = List.copyOf(steps);
         }
     }

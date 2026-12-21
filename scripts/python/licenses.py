@@ -48,7 +48,7 @@ def check_manifest(data):
         ):
             require(item.get(field), f"{name}: absent {field}")
         require(
-            item["status"] == ("ported" if name == "qemu" else "pending")
+            item["status"] == ("ported" if name == "qemu" else "local-verification")
             and item["module"] == "rax-core",
             f"{name}: unresolved approval",
         )
@@ -94,6 +94,36 @@ def check_manifest(data):
         "QEMU upstream functions missing",
     )
     date.fromisoformat(qemu["modified"])
+    evidence = data["review"]["x86"]
+    donor = data["ports"]["unicorn"]
+    require(
+        evidence["worker_link"] is True
+        and evidence["distribution"] is False
+        and evidence["reviewer"] == "project-user"
+        and evidence["scope"] == "local-verification"
+        and evidence["links"] == ["rax-core", "rax-application", "rax-worker"]
+        and evidence["separate"] == ["GhidraRAX.jar", "Ghidra", "rax-ui"]
+        and evidence["decision"]
+        and evidence["reviewed_at"]
+        and (ROOT / evidence["notice"]).is_file()
+        and donor["usage"] == "source-port-static-rax-worker",
+        "unapproved x86 linkage",
+    )
+    require(
+        evidence["basis"] == donor["review_basis"]
+        and evidence["revision"] == donor["revision"]
+        and evidence["ranges"] == ["42-54", "82-94"],
+        "unverified x86 donor",
+    )
+    for path, digest in [
+        ("path", "source_sha256"),
+        ("license", "license_sha256"),
+        ("original_license", "original_license_sha256"),
+    ]:
+        require(
+            sha256(ROOT / evidence[path]) == evidence[digest], "unverified x86 license or source"
+        )
+    require((ROOT / evidence["test"]).is_file(), "missing independent x86 oracle")
 
 
 def check_qemu_port(record, original, port):
@@ -184,6 +214,15 @@ def check_sources(*, download=False):
         text = path.read_text()
         for token in (item["notice"], *item["functions"]):
             require(token in text, f"{name}: original lacks {token}")
+        if name == "unicorn":
+            review = data["review"]["x86"]
+            code = (ROOT / review["path"]).read_text()
+            require(
+                code.startswith(text[: text.index("*/") + 2])
+                and item["revision"] in code
+                and review["modified"] in code,
+                "x86 donor notice or history missing",
+            )
         if name == "qemu":
             check_qemu_port(item, text, (ROOT / item["destination"]).read_bytes().decode())
         print(

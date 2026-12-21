@@ -115,7 +115,7 @@ final class Messages {
         }
         return new Snapshot(view.get("run").getAsLong(),view.get("confirmed").getAsLong(),
             view.get("version").getAsLong(), view.get("state").getAsString(),
-            offset(view,"pc"), steps);
+            offset(view,"pc"), steps,List.of(Frames.JSON.fromJson(view.get("notes"),Note[].class)));
     }
 
     static Location location(JsonObject reply) {

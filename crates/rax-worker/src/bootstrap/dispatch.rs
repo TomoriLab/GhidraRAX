@@ -3,7 +3,7 @@ use rax_application::{Batch, BatchKey, Outcome, Rejection, Service};
 use rax_protocol::{Hex, Packet, StepId, Target, View};
 
 pub struct Connection {
-    session: Service<Journal>,
+    session: Service,
     target: Target,
     pinned: Option<StepId>,
 }
@@ -30,7 +30,46 @@ impl Connection {
             history.len().min(id.sequence as usize + 31)
         });
         let from = end.saturating_sub(64);
-        let steps = history[from..end].iter().map(dto::encode_step).collect();
+        let visible = &history[from..end];
+        let steps = visible.iter().map(dto::encode_step).collect();
+        let notes = visible
+            .iter()
+            .map(|step| {
+                let id = rax_application::StepRef {
+                    session: self.target.session,
+                    run: cursor.map_or(current.run, |item| item.run),
+                    sequence: step.sequence,
+                };
+                let condition = self.session.branch(id);
+                let assumptions = self
+                    .session
+                    .sources(id)
+                    .into_iter()
+                    .map(|a| format!("{} ({})", a.name, a.origin))
+                    .collect();
+                let reads = self.session.evidence(id).map_or_else(
+                    || {
+                        step.input
+                            .reads
+                            .iter()
+                            .map(|value| value.name.clone())
+                            .collect()
+                    },
+                    |proof| proof.dependencies.iter().cloned().collect(),
+                );
+                rax_protocol::Note {
+                    reads,
+                    sequence: step.sequence,
+                    producer: condition.and_then(|b| b.producer.map(|p| p.sequence)),
+                    condition: condition.map(|b| b.condition.clone()),
+                    taken: condition.map(|b| b.taken),
+                    assumptions,
+                    visits: self
+                        .session
+                        .edge_count(id, step.input.pc, step.change.next_pc),
+                }
+            })
+            .collect();
         Packet::Snapshot {
             view: View {
                 target: self.target.clone(),
@@ -41,6 +80,7 @@ impl Connection {
                 version: current.version,
                 pc: Hex(current.pc),
                 pinned: self.pinned,
+                notes,
                 steps,
             },
         }
@@ -49,6 +89,11 @@ impl Connection {
     fn handle(&mut self, packet: Packet, inspector: bool) -> Outcome<Packet> {
         use Packet::*;
         match packet {
+            Inputs {
+                session,
+                run,
+                manual,
+            } => return self.session.inputs(session, run, &manual).map(|()| Ok),
             Request { key, command } => {
                 self.session.request(dto::key(key), dto::command(command))?;
             }
@@ -63,6 +108,51 @@ impl Connection {
                 return Result::Ok(Decision {
                     key,
                     step: dto::encode_step(&step),
+                });
+            }
+            Observed {
+                key,
+                step,
+                monitored,
+                executions,
+                applications,
+                writes,
+                loads,
+            } => {
+                let host = rax_application::HostEffects {
+                    monitored,
+                    executions,
+                    applications,
+                    writes,
+                    loads,
+                };
+                let sequence = step.sequence;
+                return dto::step(step)
+                    .and_then(|row| self.session.observed(dto::key(key), row, host))
+                    .map(|(entered, returned)| Verified {
+                        key,
+                        sequence,
+                        entered,
+                        returned,
+                    });
+            }
+            Abandon { key, sequence } => {
+                return self.session.abandon(dto::key(key), sequence).map(|()| Ok);
+            }
+            Audit { id } => {
+                let e = self
+                    .session
+                    .evidence(dto::reference(id))
+                    .ok_or(Rejection::Gap)?;
+                return Result::Ok(Evidence {
+                    id,
+                    entered: e.entered,
+                    returned: e.returned,
+                    monitored: e.host.monitored,
+                    executions: e.host.executions,
+                    applications: e.host.applications,
+                    writes: e.host.writes.clone(),
+                    loads: e.host.loads.clone(),
                 });
             }
             Applied { key, step } => {

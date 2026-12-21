@@ -115,12 +115,13 @@ public final class HostSmoke {
         var config=new GhidraApplicationConfiguration();
         config.setShowSplashScreen(false);
         Application.initializeApplication(new GhidraApplicationLayout(host),config);
-        var language=DefaultLanguageService.getLanguageService().getLanguage(new LanguageID("x86:LE:64:default"));
+        var language=DefaultLanguageService.getLanguageService().getLanguage(new LanguageID("AARCH64:LE:64:v8A"));
         var program=new ProgramDB("Fixture",language,language.getDefaultCompilerSpec(),HostSmoke.class);
         Address address=program.getAddressFactory().getDefaultAddressSpace().getAddress(0x401000);
         int tx = program.startTransaction("Create synthetic code");
         try {
-            program.getMemory().createInitializedBlock(".text",address,0x100,(byte)0x90,TaskMonitor.DUMMY,false);
+            program.getMemory().createInitializedBlock(".text",address,0x100,(byte)0,TaskMonitor.DUMMY,false);
+            program.getMemory().setBytes(address,java.util.HexFormat.of().parseHex("0000004a1f2003d50000004a"));
         } finally {
             program.endTransaction(tx,true);
         }
@@ -167,11 +168,29 @@ public final class HostSmoke {
                 return component;
             });
             await(panel,"status","Ready");
+            edt(() -> {
+                var inputs=(javax.swing.JTextField)find(panel,"inputs");
+                inputs.setText("X1=bad");
+                inputs.postActionEvent();
+                return true;
+            });
+            await(panel,"status","Expected register");
+            edt(() -> {
+                var inputs=(javax.swing.JTextField)find(panel,"inputs");
+                inputs.setText("X1=0xffffffffffffffff");
+                inputs.postActionEvent();
+                return true;
+            });
+            await(panel,"status","Ready");
             click(panel,"cancel");
             click(panel,"step");
             await(panel,"next","0000000000401004");
             click(panel,"run");
             await(panel,"next","000000000040100C");
+            String route=edt(()->((javax.swing.JTextArea)find(panel,"detail")).getText());
+            if (!route.contains("rust_port") || !route.contains("fold_xor/fold_xx_to_i")) {
+                throw new AssertionError("Missing native EOR " + route);
+            }
             click(panel,"inspect");
             await(panel,"status","Inspector " + backend);
             System.out.println("RAX_FRAME " + backend);

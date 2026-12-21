@@ -92,6 +92,20 @@ impl History {
             "enter" => Packet::Navigate {
                 id: self.id(sequence),
             },
+            "p" => {
+                let Some(sequence) = self
+                    .view
+                    .notes
+                    .iter()
+                    .find(|note| note.sequence == sequence)
+                    .and_then(|note| note.producer)
+                else {
+                    return;
+                };
+                Packet::Select {
+                    id: self.id(sequence),
+                }
+            }
             "end" => Packet::Follow,
             "escape" => {
                 window.remove_window();
@@ -115,6 +129,9 @@ fn bytes(step: &Step) -> String {
         .join(" ")
 }
 fn values(cells: &[rax_protocol::Cell]) -> String {
+    if cells.is_empty() {
+        return "—".into();
+    }
     cells
         .iter()
         .map(|cell| {
@@ -153,6 +170,17 @@ impl Render for History {
                 self.id(selected).run
             )));
         if let Some(step) = view.steps.iter().find(|s| s.sequence == selected) {
+            let reads = step
+                .input
+                .reads
+                .iter()
+                .filter(|value| {
+                    view.notes.iter().any(|note| {
+                        note.sequence == step.sequence && note.reads.contains(&value.name)
+                    })
+                })
+                .cloned()
+                .collect::<Vec<_>>();
             detail = detail
                 .child(format!(
                     "{}     {}    {}",
@@ -163,7 +191,7 @@ impl Render for History {
                 .child(
                     div()
                         .text_color(rgb(DIM))
-                        .child(format!("Read     {}", values(&step.input.reads))),
+                        .child(format!("Read     {}", values(&reads))),
                 )
                 .child(
                     div()
@@ -181,6 +209,39 @@ impl Render for History {
                     .text_color(rgb(PURPLE))
                     .child("Waiting for a confirmed step"),
             );
+        }
+        if let Some(note) = view.notes.iter().find(|n| n.sequence == selected) {
+            if let (Some(name), Some(taken)) = (&note.condition, note.taken) {
+                let source = note.producer.map(|sequence| self.id(sequence));
+                let label = source.map_or_else(
+                    || "input".into(),
+                    |id| format!("step #{}   [P]", id.sequence),
+                );
+                let sender = self.actions.clone();
+                detail = detail.child(
+                    div()
+                        .id("producer")
+                        .cursor_pointer()
+                        .text_color(rgb(BLUE))
+                        .child(format!(
+                            "{name}   {}   ·   from {label}   ·   visits {}",
+                            if taken { "taken" } else { "fallthrough" },
+                            note.visits
+                        ))
+                        .on_click(move |_, _, _| {
+                            if let Some(id) = source {
+                                let _ = sender.send(Packet::Select { id });
+                            }
+                        }),
+                );
+            }
+            if !note.assumptions.is_empty() {
+                detail = detail.child(
+                    div()
+                        .text_color(rgb(PURPLE))
+                        .child(format!("Assumptions   {}", note.assumptions.join(", "))),
+                );
+            }
         }
         let follow = self.actions.clone();
         div()
