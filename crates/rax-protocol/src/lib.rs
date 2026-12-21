@@ -1,0 +1,8 @@
+//! Versioned transport shared by the worker and the read-only Inspector.
+mod transport {
+    pub mod build;
+    pub mod frame;
+    pub mod message;
+    pub mod value;
+}
+pub use transport::{build::*, frame::*, message::*, value::*};

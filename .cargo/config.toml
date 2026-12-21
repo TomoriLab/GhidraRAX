@@ -7,3 +7,12 @@ rax-clippy = ["clippy", "--workspace", "--all-targets", "--locked", "--", "-D", 
 rax-clippy-all = ["clippy", "--workspace", "--all-targets", "--all-features", "--locked", "--", "-D", "warnings"]
 rax-test = ["test", "--workspace", "--locked"]
 rax-coverage = ["llvm-cov", "--locked", "--branch", "--json", "--summary-only"]
+
+# Packaging overrides these defaults before either Rust process is compiled.
+[env]
+RAX_BUILD_ID = "development"
+RAX_SOURCE_REVISION = "working-tree"
+RAX_TARGET = "linux_x86_64"
+RAX_GHIDRA_VERSION = "12.2"
+RAX_PROTOCOL_VERSION = "1"
+RAX_SCHEMA_VERSION = "1"

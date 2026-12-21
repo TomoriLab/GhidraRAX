@@ -1,5 +1,12 @@
 [workspace]
-members = ["crates/rax-core"]
+members = [
+    "crates/rax-core",
+    "crates/rax-analysis",
+    "crates/rax-application",
+    "crates/rax-protocol",
+    "crates/rax-worker",
+    "crates/rax-ui",
+]
 resolver = "3"
 
 [workspace.package]
@@ -10,3 +17,17 @@ license = "MIT"
 [workspace.metadata.ghidrarax]
 protocol_version = 1
 schema_version = 1
+
+[workspace.dependencies]
+rax-core = { path = "crates/rax-core" }
+rax-analysis = { path = "crates/rax-analysis" }
+rax-application = { path = "crates/rax-application" }
+rax-protocol = { path = "crates/rax-protocol" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+gpui = { version = "=0.3.0", default-features = false }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["wayland", "x11"] }
+
+# Large renderer dependencies need no DWARF in normal local builds.
+[profile.dev.package."*"]
+debug = 0

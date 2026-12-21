@@ -1,0 +1,14 @@
+[package]
+name = "rax-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "GhidraRAX session worker"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+rax-application = { workspace = true }
+rax-protocol = { workspace = true }

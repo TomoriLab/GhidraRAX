@@ -1,0 +1,14 @@
+[package]
+name = "rax-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Bounded transport and versioned messages for GhidraRAX"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

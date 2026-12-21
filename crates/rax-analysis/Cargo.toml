@@ -1,0 +1,10 @@
+[package]
+name = "rax-analysis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Extract evidence from committed guest observations"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
