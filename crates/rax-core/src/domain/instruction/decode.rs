@@ -15,10 +15,42 @@ pub(super) enum Rm {
     },
 }
 
+/// VEX prefix fields. `vvvv` is the inverted source-1 register index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Vex {
+    pub vvvv: u8,
+    pub l: bool,
+    pub pp: u8,
+    pub w: bool,
+    pub m: u8,
+    pub r: bool,
+    pub x: bool,
+    pub b: bool,
+}
+
+/// EVEX prefix fields. `ll` selects the vector length (0=128, 1=256,
+/// 2=512), `aaa` is the k-mask register, `b` selects zeroing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Evex {
+    pub vvvv: u8,
+    pub ll: u8,
+    pub pp: u8,
+    pub w: bool,
+    pub m: u8,
+    pub r: bool,
+    pub x: bool,
+    pub b: bool,
+    pub z: bool,
+    pub zeroing: bool,
+    pub aaa: u8,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Decoded {
     pub opcode: u8,
     pub opcode2: Option<u8>,
+    pub vex: Option<Vex>,
+    pub evex: Option<Evex>,
     pub rex: u8,
     pub operand_16: bool,
     pub address_32: bool,
@@ -61,6 +93,20 @@ fn modrm_needed(opcode: u8, opcode2: Option<u8>) -> bool {
                 | 0xc0
                 | 0xc1
                 | 0xaf
+                | 0x10
+                | 0x28
+                | 0x51
+                | 0x58
+                | 0x59
+                | 0x5a
+                | 0x5c
+                | 0x5e
+                | 0xd4
+                | 0xef
+                | 0xf9
+                | 0xfb
+                | 0xfd
+                | 0x6f
                 | 0x01
                 | 0x03
                 | 0x1e
@@ -222,35 +268,197 @@ pub(super) fn decode(code: &[u8]) -> Result<Decoded, Stop> {
                 if (0x40..=0x4f).contains(&byte) {
                     let rex = byte;
                     let opcode = take(code, &mut pos)?;
-                    return finish(code, &mut pos, opcode, rex, operand_16, address_32, rep);
+                    return finish(
+                        code,
+                        &mut pos,
+                        Prefix {
+                            opcode,
+                            rex,
+                            operand_16,
+                            address_32,
+                            rep,
+                            vex: None,
+                        },
+                    );
                 }
-                return finish(code, &mut pos, byte, 0, operand_16, address_32, rep);
+                if byte == 0xc5 || byte == 0xc4 {
+                    return finish_vex(code, &mut pos, byte);
+                }
+                if byte == 0x62 {
+                    return finish_evex(code, &mut pos);
+                }
+                return finish(
+                    code,
+                    &mut pos,
+                    Prefix {
+                        opcode: byte,
+                        rex: 0,
+                        operand_16,
+                        address_32,
+                        rep,
+                        vex: None,
+                    },
+                );
             }
         }
     }
 }
 
-fn finish(
-    code: &[u8],
-    pos: &mut usize,
-    opcode: u8,
-    rex: u8,
-    operand_16: bool,
-    address_32: bool,
-    rep: u8,
-) -> Result<Decoded, Stop> {
-    let mut opcode2 = None;
-    if opcode == 0x0f {
-        opcode2 = Some(take(code, pos)?);
-    }
+fn finish_evex(code: &[u8], pos: &mut usize) -> Result<Decoded, Stop> {
+    let second = take(code, pos)?;
+    let m = second & 3;
+    let third = take(code, pos)?;
+    let fourth = take(code, pos)?;
+    let evex = Evex {
+        vvvv: !(third >> 3) & 0xf,
+        ll: (fourth >> 5) & 3,
+        pp: third & 3,
+        w: third & 0x80 != 0,
+        m,
+        r: second & 0x80 == 0,
+        x: second & 0x40 == 0,
+        b: second & 0x20 == 0,
+        z: fourth & 0x80 != 0,
+        zeroing: fourth & 0x80 != 0,
+        aaa: fourth & 7,
+    };
+    let opcode = take(code, pos)?;
+    finish_evex_body(code, pos, opcode, evex)
+}
+
+fn finish_evex_body(code: &[u8], pos: &mut usize, opcode: u8, evex: Evex) -> Result<Decoded, Stop> {
+    let opcode2 = if evex.m == 1 { Some(opcode) } else { None };
     let mut modrm = None;
     let mut reg = 0u8;
     let mut rm = Rm::Register(0);
     if modrm_needed(opcode, opcode2) {
         let raw = take(code, pos)?;
         modrm = Some(raw);
-        reg = (raw >> 3) & 7 | u8::from(rex & 4 != 0) << 3;
-        rm = decode_rm(code, pos, raw, rex)?;
+        reg = (raw >> 3) & 7 | u8::from(evex.r) << 3;
+        let effective_rex = u8::from(evex.b) | u8::from(evex.x) << 1;
+        rm = decode_rm(code, pos, raw, effective_rex)?;
+    }
+    // 0F3A opcodes take an imm8.
+    let mut imm = 0i64;
+    let mut imm_len = 0u8;
+    if evex.m == 3 {
+        imm_len = 1;
+        imm = take_signed(code, pos, 1)?;
+    }
+    Ok(Decoded {
+        opcode,
+        opcode2,
+        vex: None,
+        evex: Some(evex),
+        rex: 0,
+        operand_16: false,
+        address_32: false,
+        rep: 0,
+        modrm,
+        reg,
+        rm,
+        imm,
+        imm_size: imm_len,
+        length: *pos,
+    })
+}
+
+fn finish_vex(code: &[u8], pos: &mut usize, first: u8) -> Result<Decoded, Stop> {
+    let second = take(code, pos)?;
+    if first == 0xc5 {
+        let vex = Vex {
+            vvvv: !(second >> 3) & 0xf,
+            l: second & 4 != 0,
+            pp: second & 3,
+            w: false,
+            m: 1,
+            r: second & 0x80 == 0,
+            x: false,
+            b: false,
+        };
+        let opcode = take(code, pos)?;
+        return finish(
+            code,
+            pos,
+            Prefix {
+                opcode,
+                rex: 0,
+                operand_16: false,
+                address_32: false,
+                rep: 0,
+                vex: Some(vex),
+            },
+        );
+    }
+    let m = second & 0x1f;
+    let third = take(code, pos)?;
+    let vex = Vex {
+        vvvv: !(third >> 3) & 0xf,
+        l: third & 4 != 0,
+        pp: third & 3,
+        w: third & 0x80 != 0,
+        m,
+        r: second & 0x80 == 0,
+        x: second & 0x40 == 0,
+        b: second & 0x20 == 0,
+    };
+    let opcode = take(code, pos)?;
+    finish(
+        code,
+        pos,
+        Prefix {
+            opcode,
+            rex: 0,
+            operand_16: false,
+            address_32: false,
+            rep: 0,
+            vex: Some(vex),
+        },
+    )
+}
+
+/// Prefix state carried into `finish` from the legacy/VEX decode paths.
+#[derive(Debug, Clone, Copy)]
+struct Prefix {
+    opcode: u8,
+    rex: u8,
+    operand_16: bool,
+    address_32: bool,
+    rep: u8,
+    vex: Option<Vex>,
+}
+
+fn finish(code: &[u8], pos: &mut usize, prefix: Prefix) -> Result<Decoded, Stop> {
+    let Prefix {
+        opcode,
+        rex,
+        operand_16,
+        address_32,
+        rep,
+        vex,
+    } = prefix;
+    let mut opcode2 = None;
+    let amx = vex.is_some_and(|v| v.m == 2);
+    if let Some(vex) = vex {
+        // VEX carries the opcode map; the following byte is the 0F opcode.
+        if vex.m == 1 {
+            opcode2 = Some(opcode);
+        }
+    } else if opcode == 0x0f {
+        opcode2 = Some(take(code, pos)?);
+    }
+    let mut modrm = None;
+    let mut reg = 0u8;
+    let mut rm = Rm::Register(0);
+    if amx || modrm_needed(opcode, opcode2) {
+        let raw = take(code, pos)?;
+        modrm = Some(raw);
+        reg = (raw >> 3) & 7 | u8::from(vex.is_some_and(|v| v.r) || rex & 4 != 0) << 3;
+        let effective_rex = match vex {
+            Some(v) => u8::from(v.b) | u8::from(v.x) << 1,
+            None => rex,
+        };
+        rm = decode_rm(code, pos, raw, effective_rex)?;
     }
     let mut imm = 0i64;
     let mut imm_len = 0u8;
@@ -277,6 +485,8 @@ fn finish(
     Ok(Decoded {
         opcode,
         opcode2,
+        vex,
+        evex: None,
         rex,
         operand_16,
         address_32,

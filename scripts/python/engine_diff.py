@@ -60,6 +60,8 @@ X86_REG_IDS = [
     x86.UC_X86_REG_R14,
     x86.UC_X86_REG_R15,
 ]
+X86_XMM_IDS = [getattr(x86, f"UC_X86_REG_XMM{i}") for i in range(16)]
+X86_YMM_IDS = [getattr(x86, f"UC_X86_REG_YMM{i}") for i in range(16)]
 X86_FLAGS = [
     ("CF", 0),
     ("PF", 2),
@@ -70,6 +72,7 @@ X86_FLAGS = [
     ("DF", 10),
 ]
 ARM_REGS = [f"X{i}" for i in range(31)] + ["SP"]
+ARM_V_IDS = [getattr(arm, f"UC_ARM64_REG_V{i}") for i in range(32)]
 ARM_REG_IDS = [getattr(arm, f"UC_ARM64_REG_X{i}") for i in range(31)] + [arm.UC_ARM64_REG_SP]
 ARM_FLAGS = ["N", "Z", "C", "V"]
 
@@ -221,6 +224,44 @@ X86_TEXTS = [
     "movzx rax, byte ptr [rsp]",
     "imul eax, [rsp]",
     "imul rax, [rsp], 3",
+    "movss xmm0, xmm1",
+    "movss xmm0, dword ptr [rsi]",
+    "movsd xmm0, xmm1",
+    "movsd xmm0, qword ptr [rsi]",
+    "movups xmm0, xmm1",
+    "movups xmm0, [rsi]",
+    "movaps xmm0, xmm1",
+    "movapd xmm0, xmm1",
+    "addss xmm0, xmm1",
+    "addss xmm0, dword ptr [rsi]",
+    "addsd xmm0, xmm1",
+    "subss xmm0, xmm1",
+    "subsd xmm0, xmm1",
+    "mulss xmm0, xmm1",
+    "mulsd xmm0, xmm1",
+    "divss xmm0, xmm1",
+    "divsd xmm0, xmm1",
+    "sqrtss xmm0, xmm1",
+    "sqrtsd xmm0, xmm1",
+    "cvtss2sd xmm0, xmm1",
+    "cvtsd2ss xmm0, xmm1",
+    "pxor xmm0, xmm1",
+    "paddq xmm0, xmm1",
+    "psubq xmm0, xmm1",
+    "paddw xmm0, xmm1",
+    "psubw xmm0, xmm1",
+    "vmovups ymm0, ymm1",
+    "vmovups ymm0, [rsi]",
+    "vmovups xmm0, xmm1",
+    "vmovaps ymm0, ymm1",
+    # Unicorn 2.1.4 reads VEX src1 from the destination register, so only
+    # vvvv == dest forms can be compared against the oracle.
+    "vpaddq xmm0, xmm0, xmm2",
+    "vpxor xmm0, xmm0, xmm2",
+    "vpsubq xmm0, xmm0, xmm2",
+    "vpaddw xmm0, xmm0, xmm2",
+    "vmovups xmm0, xmm1",
+    "vmovaps xmm0, xmm1",
 ]
 ARM_TEXTS = [
     "add w0, w0, #1",
@@ -317,6 +358,18 @@ ARM_TEXTS = [
     "eor x0, x1, x2, asr #3",
     "ldr x0, [x1, #32]",
     "str x0, [x1, #32]",
+    "add v0.16b, v1.16b, v2.16b",
+    "add v0.8h, v1.8h, v2.8h",
+    "add v0.4s, v1.4s, v2.4s",
+    "add v0.2d, v1.2d, v2.2d",
+    "sub v0.16b, v1.16b, v2.16b",
+    "sub v0.4s, v1.4s, v2.4s",
+    "and v0.16b, v1.16b, v2.16b",
+    "orr v0.16b, v1.16b, v2.16b",
+    "eor v0.16b, v1.16b, v2.16b",
+    "fadd v0.2d, v1.2d, v2.2d",
+    "fsub v0.4s, v1.4s, v2.4s",
+    "fmul v0.2d, v1.2d, v2.2d",
 ]
 X86_UNSUPPORTED = [
     "movdqa xmm0, xmm1",
@@ -327,7 +380,7 @@ X86_UNSUPPORTED = [
     "rdtsc",
     "mov rax, cr3",
 ]
-ARM_UNSUPPORTED = ["ldr s0, [x1]", "add v0.8b, v1.8b, v2.8b", "svc #0"]
+ARM_UNSUPPORTED = ["ldr s0, [x1]", "svc #0"]
 
 
 def splitmix(seed: int) -> int:
@@ -380,12 +433,32 @@ def x86_case(index: int, code: bytes) -> dict | None:
     seeds[x86.UC_X86_REG_RBX] = WINDOW + 0x40
     for reg, value in seeds.items():
         emu.reg_write(reg, value)
+    ymm_seeds = {}
+    for j, reg in enumerate(X86_YMM_IDS):
+        value = (
+            (splitmix(index * 131 + j * 17 + 7) << 192)
+            | (splitmix(index * 131 + j * 17 + 9) << 128)
+            | (splitmix(index * 131 + j * 17 + 11) << 64)
+            | splitmix(index * 131 + j * 17 + 13)
+        )
+        ymm_seeds[reg] = value
+        emu.reg_write(reg, value)
+    xmm_seeds = {}
+    for j, reg in enumerate(X86_XMM_IDS):
+        value = (splitmix(index * 131 + j * 17 + 3) << 64) | splitmix(index * 131 + j * 17 + 5)
+        xmm_seeds[reg] = value
+        emu.reg_write(reg, value)
+    # XMM writes overlay the low half of YMM; record the actual post-seed state.
+    xmm_seeds = {reg: emu.reg_read(reg) for reg in X86_XMM_IDS}
+    ymm_seeds = {reg: emu.reg_read(reg) for reg in X86_YMM_IDS}
     emu.reg_write(x86.UC_X86_REG_EFLAGS, splitmix(index * 7 + 1) & 0xFFFF)
     try:
         emu.emu_start(START, START + len(code), count=1)
     except UcError:
         return None
     post_regs = {reg: emu.reg_read(reg) for reg in X86_REG_IDS}
+    post_xmm = {reg: emu.reg_read(reg) for reg in X86_XMM_IDS}
+    post_ymm = {reg: emu.reg_read(reg) for reg in X86_YMM_IDS}
     post_flags = {}
     eflags = emu.reg_read(x86.UC_X86_REG_EFLAGS)
     for name, bit in X86_FLAGS:
@@ -395,8 +468,12 @@ def x86_case(index: int, code: bytes) -> dict | None:
         "code": code.hex(),
         "next_pc": emu.reg_read(x86.UC_X86_REG_RIP),
         "pre_regs": seeds,
+        "pre_xmm": xmm_seeds,
+        "pre_ymm": ymm_seeds,
         "pre_flags": splitmix(index * 7 + 1) & 0xFFFF,
         "post_regs": post_regs,
+        "post_xmm": post_xmm,
+        "post_ymm": post_ymm,
         "post_flags": post_flags,
         "pre_window": window.hex(),
         "post_window": emu.mem_read(WINDOW, WINDOW_SIZE).hex(),
@@ -419,20 +496,28 @@ def arm_case(index: int, code: bytes) -> dict | None:
     seeds[arm.UC_ARM64_REG_X2] = WINDOW + 0x20
     for reg, value in seeds.items():
         emu.reg_write(reg, value)
+    v_seeds = {}
+    for j, reg in enumerate(ARM_V_IDS):
+        value = (splitmix(index * 131 + j * 17 + 3) << 64) | splitmix(index * 131 + j * 17 + 5)
+        v_seeds[reg] = value
+        emu.reg_write(reg, value)
     emu.reg_write(arm.UC_ARM64_REG_NZCV, (splitmix(index * 7 + 1) & 0xF) << 28)
     try:
         emu.emu_start(START, START + len(code), count=1)
     except UcError:
         return None
     post_regs = {reg: emu.reg_read(reg) for reg in ARM_REG_IDS}
+    post_v = {reg: emu.reg_read(reg) for reg in ARM_V_IDS}
     nzcv = emu.reg_read(arm.UC_ARM64_REG_NZCV)
     return {
         "arch": "arm",
         "code": code.hex(),
         "next_pc": emu.reg_read(arm.UC_ARM64_REG_PC),
         "pre_regs": seeds,
+        "pre_v": v_seeds,
         "pre_flags": splitmix(index * 7 + 1) & 0xF,
         "post_regs": post_regs,
+        "post_v": post_v,
         "post_flags": {name: (nzcv >> (31 - i)) & 1 for i, name in enumerate(ARM_FLAGS)},
         "pre_window": window.hex(),
         "post_window": emu.mem_read(WINDOW, WINDOW_SIZE).hex(),
@@ -449,11 +534,25 @@ def render(cases: list[dict]) -> str:
         if case["arch"] == "x86":
             for name, reg in zip(X86_REGS, X86_REG_IDS, strict=True):
                 reads.append(f"{name}={case['pre_regs'][reg]:016x}:64")
+            for i, reg in enumerate(X86_XMM_IDS):
+                value = case["pre_xmm"][reg]
+                reads.append(f"XMM{i}.LO={value & 0xFFFFFFFFFFFFFFFF:016x}:64")
+                reads.append(f"XMM{i}.HI={value >> 64:016x}:64")
+            for i, reg in enumerate(X86_YMM_IDS):
+                value = case["pre_ymm"][reg]
+                for lane in range(4):
+                    reads.append(
+                        f"YMM{i}.{lane}={(value >> (64 * lane)) & 0xFFFFFFFFFFFFFFFF:016x}:64"
+                    )
             for name, bit in X86_FLAGS:
                 reads.append(f"{name}={(case['pre_flags'] >> bit) & 1}:1")
         else:
             for name, reg in zip(ARM_REGS, ARM_REG_IDS, strict=True):
                 reads.append(f"{name}={case['pre_regs'][reg]:016x}:64")
+            for i, reg in enumerate(ARM_V_IDS):
+                value = case["pre_v"][reg]
+                reads.append(f"V{i}.LO={value & 0xFFFFFFFFFFFFFFFF:016x}:64")
+                reads.append(f"V{i}.HI={value >> 64:016x}:64")
             for i, name in enumerate(ARM_FLAGS):
                 reads.append(f"{name}={(case['pre_flags'] >> (3 - i)) & 1}:1")
         window = bytes.fromhex(case["pre_window"])
@@ -465,6 +564,16 @@ def render(cases: list[dict]) -> str:
         if case["arch"] == "x86":
             for name, reg in zip(X86_REGS, X86_REG_IDS, strict=True):
                 post.append(f"{name}={case['post_regs'][reg]:016x}:64")
+            for i, reg in enumerate(X86_XMM_IDS):
+                value = case["post_xmm"][reg]
+                post.append(f"XMM{i}.LO={value & 0xFFFFFFFFFFFFFFFF:016x}:64")
+                post.append(f"XMM{i}.HI={value >> 64:016x}:64")
+            for i, reg in enumerate(X86_YMM_IDS):
+                value = case["post_ymm"][reg]
+                for lane in range(4):
+                    post.append(
+                        f"YMM{i}.{lane}={(value >> (64 * lane)) & 0xFFFFFFFFFFFFFFFF:016x}:64"
+                    )
             for name, _bit in X86_FLAGS:
                 post.append(f"{name}={case['post_flags'][name]}:1")
         else:

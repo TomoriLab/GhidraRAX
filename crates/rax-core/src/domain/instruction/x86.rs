@@ -638,6 +638,15 @@ pub(super) fn execute(cpu: &mut Machine<'_>) -> Outcome<()> {
 fn dispatch(cpu: &mut Machine<'_>, decoded: &Decoded) -> Outcome<()> {
     let width = operand_width(decoded);
     let opcode = decoded.opcode;
+    if decoded.vex.is_some_and(|v| v.m == 2) {
+        return dispatch_amx(cpu, decoded);
+    }
+    if decoded.vex.is_some() {
+        return dispatch_vex(cpu, decoded);
+    }
+    if decoded.evex.is_some() {
+        return dispatch_evex(cpu, decoded);
+    }
     if let Some(second) = decoded.opcode2 {
         return dispatch_two(cpu, decoded, second, width);
     }
@@ -1143,6 +1152,616 @@ fn aam_flags(cpu: &mut Machine<'_>, low: u64) -> Outcome<()> {
     Ok(())
 }
 
+/// XMM registers are modeled as two 64-bit lanes: `XMM{n}.LO` and
+/// `XMM{n}.HI`. REX.R and REX.B extend the index.
+fn xmm_name(index: u8, lane: &str) -> String {
+    format!("XMM{index}.{lane}")
+}
+
+fn read_xmm_lo(cpu: &Machine<'_>, index: u8) -> Outcome<u64> {
+    cpu.number(&xmm_name(index, "LO"), 64)
+}
+
+fn read_xmm_hi(cpu: &Machine<'_>, index: u8) -> Outcome<u64> {
+    cpu.number(&xmm_name(index, "HI"), 64)
+}
+
+fn write_xmm_lo(cpu: &mut Machine<'_>, index: u8, value: u64) -> Outcome<()> {
+    cpu.register(&xmm_name(index, "LO"), value)?;
+    // XMM and YMM share storage: lane 0 of YMM is the XMM low lane.
+    cpu.register(&format!("YMM{index}.0"), value)
+}
+
+fn write_xmm_hi(cpu: &mut Machine<'_>, index: u8, value: u64) -> Outcome<()> {
+    cpu.register(&xmm_name(index, "HI"), value)?;
+    cpu.register(&format!("YMM{index}.1"), value)
+}
+
+/// Read a scalar operand: register form reads the XMM low lane, memory
+/// form loads the scalar width from the address.
+fn read_scalar_rm(cpu: &mut Machine<'_>, decoded: &Decoded, width: u8) -> Outcome<u64> {
+    match decoded.rm {
+        Rm::Register(index) => read_xmm_lo(cpu, index | u8::from(decoded.rex & 1 != 0) << 3),
+        Rm::Memory {
+            base,
+            index,
+            scale,
+            disp,
+            rip_relative,
+        } => {
+            let at = address(cpu, decoded, base, index, scale, disp, rip_relative)?;
+            cpu.load(at, width)
+        }
+    }
+}
+
+/// Read both lanes of the r/m operand.
+fn read_xmm_rm(cpu: &mut Machine<'_>, decoded: &Decoded) -> Outcome<(u64, u64)> {
+    match decoded.rm {
+        Rm::Register(index) => {
+            let index = index | u8::from(decoded.rex & 1 != 0) << 3;
+            Ok((read_xmm_lo(cpu, index)?, read_xmm_hi(cpu, index)?))
+        }
+        Rm::Memory {
+            base,
+            index,
+            scale,
+            disp,
+            rip_relative,
+        } => {
+            let at = address(cpu, decoded, base, index, scale, disp, rip_relative)?;
+            Ok((cpu.load(at, 64)?, cpu.load(at.wrapping_add(8), 64)?))
+        }
+    }
+}
+
+/// Scalar FP binary operation on the low lane, preserving the upper bits
+/// for the single-precision forms.
+fn scalar_fp(cpu: &mut Machine<'_>, decoded: &Decoded, rule: &str, double: bool) -> Outcome<()> {
+    let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+    let lhs = read_xmm_lo(cpu, dst)?;
+    let rhs = read_scalar_rm(cpu, decoded, if double { 64 } else { 32 })?;
+    cpu.rule(rule);
+    if double {
+        let value = match rule {
+            "addsd" => f64::from_bits(lhs) + f64::from_bits(rhs),
+            "subsd" => f64::from_bits(lhs) - f64::from_bits(rhs),
+            "mulsd" => f64::from_bits(lhs) * f64::from_bits(rhs),
+            _ => f64::from_bits(lhs) / f64::from_bits(rhs),
+        };
+        write_xmm_lo(cpu, dst, value.to_bits())
+    } else {
+        let value = match rule {
+            "addss" => f32::from_bits(lhs as u32) + f32::from_bits(rhs as u32),
+            "subss" => f32::from_bits(lhs as u32) - f32::from_bits(rhs as u32),
+            "mulss" => f32::from_bits(lhs as u32) * f32::from_bits(rhs as u32),
+            _ => f32::from_bits(lhs as u32) / f32::from_bits(rhs as u32),
+        };
+        write_xmm_lo(
+            cpu,
+            dst,
+            (value.to_bits() as u64) | (lhs & 0xffff_ffff_0000_0000),
+        )
+    }
+}
+
+/// Add `elements`-bit lanes of `a` and `b` element-wise.
+fn add_elements(a: u64, b: u64, elements: u32) -> u64 {
+    let mut result = 0u64;
+    let mask = (1u64 << elements) - 1;
+    let mut shift = 0;
+    while shift < 64 {
+        result |= (((a >> shift) & mask).wrapping_add((b >> shift) & mask) & mask) << shift;
+        shift += elements;
+    }
+    result
+}
+
+/// Subtract `elements`-bit lanes of `b` from `a` element-wise.
+fn sub_elements(a: u64, b: u64, elements: u32) -> u64 {
+    let mut result = 0u64;
+    let mask = (1u64 << elements) - 1;
+    let mut shift = 0;
+    while shift < 64 {
+        result |= (((a >> shift) & mask).wrapping_sub((b >> shift) & mask) & mask) << shift;
+        shift += elements;
+    }
+    result
+}
+
+/// Lane name for a vector register: XMM uses `.LO`/`.HI`, YMM uses `.0`..`.3`.
+fn lane_name(index: u8, wide: bool, lane: usize) -> String {
+    if wide {
+        format!("YMM{index}.{lane}")
+    } else if lane == 0 {
+        format!("XMM{index}.LO")
+    } else {
+        format!("XMM{index}.HI")
+    }
+}
+
+fn read_vector(cpu: &Machine<'_>, index: u8, wide: bool) -> Outcome<Vec<u64>> {
+    let lanes = if wide { 4 } else { 2 };
+    (0..lanes)
+        .map(|lane| cpu.number(&lane_name(index, wide, lane), 64))
+        .collect()
+}
+
+fn write_vector(cpu: &mut Machine<'_>, index: u8, wide: bool, lanes: &[u64]) -> Outcome<()> {
+    for (lane, value) in lanes.iter().enumerate() {
+        cpu.register(&lane_name(index, wide, lane), *value)?;
+        // YMM lanes 0 and 1 alias the XMM low and high lanes.
+        if !wide {
+            cpu.register(&format!("YMM{index}.{lane}"), *value)?;
+        } else if lane < 2 {
+            cpu.register(
+                &xmm_name(index, if lane == 0 { "LO" } else { "HI" }),
+                *value,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn read_vector_rm(cpu: &mut Machine<'_>, decoded: &Decoded, wide: bool) -> Outcome<Vec<u64>> {
+    match decoded.rm {
+        Rm::Register(index) => read_vector(cpu, index, wide),
+        Rm::Memory {
+            base,
+            index,
+            scale,
+            disp,
+            rip_relative,
+        } => {
+            let at = address(cpu, decoded, base, index, scale, disp, rip_relative)?;
+            let lanes = if wide { 4 } else { 2 };
+            (0..lanes)
+                .map(|lane| cpu.load(at.wrapping_add((lane as u64) * 8), 64))
+                .collect()
+        }
+    }
+}
+
+fn dispatch_vex(cpu: &mut Machine<'_>, decoded: &Decoded) -> Outcome<()> {
+    let vex = decoded.vex.unwrap();
+    let wide = vex.l;
+    let second = decoded.opcode2.unwrap_or(decoded.opcode);
+    let dst = decoded.reg;
+    match second {
+        0x10 => {
+            let lanes = read_vector_rm(cpu, decoded, wide)?;
+            cpu.rule(if vex.pp == 1 { "vmovupd" } else { "vmovups" });
+            write_vector(cpu, dst, wide, &lanes)
+        }
+        0x28 => {
+            let lanes = read_vector_rm(cpu, decoded, wide)?;
+            cpu.rule(if vex.pp == 1 { "vmovapd" } else { "vmovaps" });
+            write_vector(cpu, dst, wide, &lanes)
+        }
+        0x58 => {
+            // VADDSS/VADDSD: scalar add of vvvv and rm.
+            let double = vex.pp == 3;
+            let lhs = cpu.number(&lane_name(vex.vvvv, false, 0), 64)?;
+            let rhs = match decoded.rm {
+                Rm::Register(index) => cpu.number(&lane_name(index, false, 0), 64)?,
+                Rm::Memory {
+                    base,
+                    index,
+                    scale,
+                    disp,
+                    rip_relative,
+                } => {
+                    let at = address(cpu, decoded, base, index, scale, disp, rip_relative)?;
+                    cpu.load(at, if double { 64 } else { 32 })?
+                }
+            };
+            cpu.rule(if double { "vaddsd" } else { "vaddss" });
+            let result = if double {
+                (f64::from_bits(lhs) + f64::from_bits(rhs)).to_bits()
+            } else {
+                ((f32::from_bits(lhs as u32) + f32::from_bits(rhs as u32)).to_bits() as u64)
+                    | (lhs & 0xffff_ffff_0000_0000)
+            };
+            cpu.register(&lane_name(dst, false, 0), result)
+        }
+        0xd4 => {
+            // VPADDQ: add 64-bit lanes of vvvv and rm.
+            let a = read_vector(cpu, vex.vvvv, wide)?;
+            let b = read_vector_rm(cpu, decoded, wide)?;
+            cpu.rule("vpaddq");
+            write_vector(
+                cpu,
+                dst,
+                wide,
+                &a.iter()
+                    .zip(b.iter())
+                    .map(|(x, y)| x.wrapping_add(*y))
+                    .collect::<Vec<_>>(),
+            )
+        }
+        0xef => {
+            // VPXOR: xor lanes of vvvv and rm.
+            let a = read_vector(cpu, vex.vvvv, wide)?;
+            let b = read_vector_rm(cpu, decoded, wide)?;
+            cpu.rule("vpxor");
+            write_vector(
+                cpu,
+                dst,
+                wide,
+                &a.iter()
+                    .zip(b.iter())
+                    .map(|(x, y)| x ^ y)
+                    .collect::<Vec<_>>(),
+            )
+        }
+        0xfd => {
+            // VPADDW: add 16-bit elements of vvvv and rm.
+            let a = read_vector(cpu, vex.vvvv, wide)?;
+            let b = read_vector_rm(cpu, decoded, wide)?;
+            cpu.rule("vpaddw");
+            write_vector(
+                cpu,
+                dst,
+                wide,
+                &a.iter()
+                    .zip(b.iter())
+                    .map(|(x, y)| add_elements(*x, *y, 16))
+                    .collect::<Vec<_>>(),
+            )
+        }
+        0xfb => {
+            // VPSUBQ: subtract 64-bit lanes of rm from vvvv.
+            let a = read_vector(cpu, vex.vvvv, wide)?;
+            let b = read_vector_rm(cpu, decoded, wide)?;
+            cpu.rule("vpsubq");
+            write_vector(
+                cpu,
+                dst,
+                wide,
+                &a.iter()
+                    .zip(b.iter())
+                    .map(|(x, y)| x.wrapping_sub(*y))
+                    .collect::<Vec<_>>(),
+            )
+        }
+        0xf9 => {
+            // VPSUBW: subtract 16-bit elements of rm from vvvv.
+            let a = read_vector(cpu, vex.vvvv, wide)?;
+            let b = read_vector_rm(cpu, decoded, wide)?;
+            cpu.rule("vpsubw");
+            write_vector(
+                cpu,
+                dst,
+                wide,
+                &a.iter()
+                    .zip(b.iter())
+                    .map(|(x, y)| sub_elements(*x, *y, 16))
+                    .collect::<Vec<_>>(),
+            )
+        }
+        _ => Err(Stop::Unsupported),
+    }
+}
+
+/// Lane name for a vector register of a given lane count.
+fn lane_name_n(index: u8, lanes: usize, lane: usize) -> String {
+    match lanes {
+        2 => lane_name(index, false, lane),
+        4 => lane_name(index, true, lane),
+        _ => format!("ZMM{index}.{lane}"),
+    }
+}
+
+fn read_vector_n(cpu: &Machine<'_>, index: u8, lanes: usize) -> Outcome<Vec<u64>> {
+    (0..lanes)
+        .map(|lane| cpu.number(&lane_name_n(index, lanes, lane), 64))
+        .collect()
+}
+
+fn write_vector_n(cpu: &mut Machine<'_>, index: u8, lanes: usize, values: &[u64]) -> Outcome<()> {
+    for (lane, value) in values.iter().enumerate() {
+        cpu.register(&lane_name_n(index, lanes, lane), *value)?;
+        if lanes == 2 {
+            cpu.register(&format!("YMM{index}.{lane}"), *value)?;
+        } else if lanes == 4 {
+            cpu.register(
+                &xmm_name(index, if lane == 0 { "LO" } else { "HI" }),
+                *value,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn read_vector_rm_n(cpu: &mut Machine<'_>, decoded: &Decoded, lanes: usize) -> Outcome<Vec<u64>> {
+    match decoded.rm {
+        Rm::Register(index) => read_vector_n(cpu, index, lanes),
+        Rm::Memory {
+            base,
+            index,
+            scale,
+            disp,
+            rip_relative,
+        } => {
+            let at = address(cpu, decoded, base, index, scale, disp, rip_relative)?;
+            (0..lanes)
+                .map(|lane| cpu.load(at.wrapping_add((lane as u64) * 8), 64))
+                .collect()
+        }
+    }
+}
+
+/// Apply a k-mask (aaa) to a lane vector: masked-in lanes keep their
+/// computed value, masked-out lanes are zeroed or preserved.
+fn apply_mask(
+    cpu: &mut Machine<'_>,
+    decoded: &Decoded,
+    dst: u8,
+    lanes: usize,
+    values: &[u64],
+) -> Outcome<()> {
+    let evex = decoded.evex.unwrap();
+    if evex.aaa == 0 {
+        return write_vector_n(cpu, dst, lanes, values);
+    }
+    let mask = cpu.number(&format!("K{}", evex.aaa), 8)?;
+    let mut out = Vec::with_capacity(lanes);
+    for (lane, value) in values.iter().enumerate() {
+        if mask >> lane & 1 != 0 {
+            out.push(*value);
+        } else if evex.zeroing {
+            out.push(0);
+        } else {
+            out.push(cpu.number(&lane_name_n(dst, lanes, lane), 64)?);
+        }
+    }
+    write_vector_n(cpu, dst, lanes, &out)
+}
+
+fn dispatch_evex(cpu: &mut Machine<'_>, decoded: &Decoded) -> Outcome<()> {
+    let evex = decoded.evex.unwrap();
+    let lanes = match evex.ll {
+        0 => 2,
+        1 => 4,
+        _ => 8,
+    };
+    let second = decoded.opcode2.unwrap_or(decoded.opcode);
+    let dst = decoded.reg;
+    match second {
+        0x10 | 0x28 => {
+            let values = read_vector_rm_n(cpu, decoded, lanes)?;
+            cpu.rule("vmovdqu64");
+            apply_mask(cpu, decoded, dst, lanes, &values)
+        }
+        0x6f => {
+            let values = read_vector_rm_n(cpu, decoded, lanes)?;
+            cpu.rule("vmovdqu64");
+            apply_mask(cpu, decoded, dst, lanes, &values)
+        }
+        0xd4 => {
+            let a = read_vector_n(cpu, evex.vvvv, lanes)?;
+            let b = read_vector_rm_n(cpu, decoded, lanes)?;
+            cpu.rule("vpaddq");
+            apply_mask(
+                cpu,
+                decoded,
+                dst,
+                lanes,
+                &a.iter()
+                    .zip(b.iter())
+                    .map(|(x, y)| x.wrapping_add(*y))
+                    .collect::<Vec<_>>(),
+            )
+        }
+        0xef => {
+            let a = read_vector_n(cpu, evex.vvvv, lanes)?;
+            let b = read_vector_rm_n(cpu, decoded, lanes)?;
+            cpu.rule("vpxor");
+            apply_mask(
+                cpu,
+                decoded,
+                dst,
+                lanes,
+                &a.iter()
+                    .zip(b.iter())
+                    .map(|(x, y)| x ^ y)
+                    .collect::<Vec<_>>(),
+            )
+        }
+        0x58 | 0x59 | 0x5c | 0x5e => {
+            // Packed single-precision FP: two f32 elements per 64-bit lane.
+            let rule = match second {
+                0x58 => "vaddps",
+                0x59 => "vmulps",
+                0x5c => "vsubps",
+                _ => "vdivps",
+            };
+            let a = read_vector_n(cpu, evex.vvvv, lanes)?;
+            let b = read_vector_rm_n(cpu, decoded, lanes)?;
+            cpu.rule(rule);
+            let mut out = Vec::with_capacity(lanes);
+            for (x, y) in a.iter().zip(b.iter()) {
+                let mut lane_value = 0u64;
+                for shift in [0u32, 32] {
+                    let av = f32::from_bits(((x >> shift) & 0xffff_ffff) as u32);
+                    let bv = f32::from_bits(((y >> shift) & 0xffff_ffff) as u32);
+                    let value = match second {
+                        0x58 => av + bv,
+                        0x59 => av * bv,
+                        0x5c => av - bv,
+                        _ => av / bv,
+                    };
+                    lane_value |= (value.to_bits() as u64) << shift;
+                }
+                out.push(lane_value);
+            }
+            if evex.aaa != 0 {
+                let mask = cpu.number(&format!("K{}", evex.aaa), 8)?;
+                let mut masked = Vec::with_capacity(lanes);
+                for (lane, value) in out.iter().enumerate() {
+                    let mut lane_value = 0u64;
+                    for shift in [0u32, 32] {
+                        let bit = lane * 2 + (shift / 32) as usize;
+                        if mask >> bit & 1 != 0 {
+                            lane_value |= value & (0xffff_ffffu64 << shift);
+                        } else if !evex.zeroing {
+                            let dest = cpu.number(&lane_name_n(dst, lanes, lane), 64)?;
+                            lane_value |= dest & (0xffff_ffffu64 << shift);
+                        }
+                    }
+                    masked.push(lane_value);
+                }
+                write_vector_n(cpu, dst, lanes, &masked)
+            } else {
+                write_vector_n(cpu, dst, lanes, &out)
+            }
+        }
+        0xfb => {
+            let a = read_vector_n(cpu, evex.vvvv, lanes)?;
+            let b = read_vector_rm_n(cpu, decoded, lanes)?;
+            cpu.rule("vpsubq");
+            apply_mask(
+                cpu,
+                decoded,
+                dst,
+                lanes,
+                &a.iter()
+                    .zip(b.iter())
+                    .map(|(x, y)| x.wrapping_sub(*y))
+                    .collect::<Vec<_>>(),
+            )
+        }
+        _ => Err(Stop::Unsupported),
+    }
+}
+
+/// AMX tile register cell: `TMM{n}.R{r}.{lane}` (8 rows, 8 lanes of 64 bits).
+fn tmm_name(index: u8, row: usize, lane: usize) -> String {
+    format!("TMM{index}.R{row}.{lane}")
+}
+
+fn read_tmm_row(cpu: &Machine<'_>, index: u8, row: usize) -> Outcome<[u64; 8]> {
+    let mut lanes = [0u64; 8];
+    for (lane, slot) in lanes.iter_mut().enumerate() {
+        *slot = cpu.number(&tmm_name(index, row, lane), 64)?;
+    }
+    Ok(lanes)
+}
+
+fn write_tmm_row(cpu: &mut Machine<'_>, index: u8, row: usize, lanes: &[u64; 8]) -> Outcome<()> {
+    for (lane, value) in lanes.iter().enumerate() {
+        cpu.register(&tmm_name(index, row, lane), *value)?;
+    }
+    Ok(())
+}
+
+fn read_tmm(cpu: &Machine<'_>, index: u8) -> Outcome<[[u64; 8]; 8]> {
+    let mut tile = [[0u64; 8]; 8];
+    for (row, slot) in tile.iter_mut().enumerate() {
+        *slot = read_tmm_row(cpu, index, row)?;
+    }
+    Ok(tile)
+}
+
+fn write_tmm(cpu: &mut Machine<'_>, index: u8, tile: &[[u64; 8]; 8]) -> Outcome<()> {
+    for (row, lanes) in tile.iter().enumerate() {
+        write_tmm_row(cpu, index, row, lanes)?;
+    }
+    Ok(())
+}
+
+/// Unpack a tile row into 64 bytes.
+fn row_bytes(row: &[u64; 8]) -> [u8; 64] {
+    let mut bytes = [0u8; 64];
+    for (lane, value) in row.iter().enumerate() {
+        bytes[lane * 8..lane * 8 + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    bytes
+}
+
+/// Pack 64 bytes into a tile row.
+fn pack_row(bytes: &[u8; 64]) -> [u64; 8] {
+    let mut row = [0u64; 8];
+    for (lane, slot) in row.iter_mut().enumerate() {
+        *slot = u64::from_le_bytes(bytes[lane * 8..lane * 8 + 8].try_into().unwrap());
+    }
+    row
+}
+
+fn dispatch_amx(cpu: &mut Machine<'_>, decoded: &Decoded) -> Outcome<()> {
+    let dst = decoded.reg;
+    match decoded.opcode {
+        0x49 => {
+            // TILEZERO: zero all rows of the destination tile.
+            cpu.rule("tilezero");
+            for row in 0..8 {
+                write_tmm_row(cpu, dst, row, &[0; 8])?;
+            }
+            Ok(())
+        }
+        0x4b => {
+            // TILELOADD: load 8 rows of 64 bytes with a 64-byte stride.
+            let Rm::Memory {
+                base,
+                index,
+                scale,
+                disp,
+                rip_relative,
+            } = decoded.rm
+            else {
+                return Err(Stop::Unsupported);
+            };
+            let at = address(cpu, decoded, base, index, scale, disp, rip_relative)?;
+            cpu.rule("tileloadd");
+            for row in 0..8 {
+                let mut bytes = [0u8; 64];
+                for lane in 0..8 {
+                    let value = cpu.load(at.wrapping_add((row * 8 + lane) as u64 * 8), 64)?;
+                    bytes[lane * 8..lane * 8 + 8].copy_from_slice(&value.to_le_bytes());
+                }
+                write_tmm_row(cpu, dst, row, &pack_row(&bytes))?;
+            }
+            Ok(())
+        }
+        0x5e => {
+            // TDPBSSD: signed byte dot product into the destination tile.
+            // dest[r][col] += sum_k A[r][k] * B[k][col], saturating to i32.
+            let vex = decoded.vex.unwrap();
+            let Rm::Register(src1) = decoded.rm else {
+                return Err(Stop::Unsupported);
+            };
+            // TDPBSSD takes the A matrix from the ModRM operand and the
+            // B matrix from the vvvv operand.
+            let a = read_tmm(cpu, src1)?;
+            let b = read_tmm(cpu, vex.vvvv)?;
+            let mut dest = read_tmm(cpu, dst)?;
+            cpu.rule("tdpbssd");
+            let a_bytes: Vec<[u8; 64]> = a.iter().map(row_bytes).collect();
+            let b_bytes: Vec<[u8; 64]> = b.iter().map(row_bytes).collect();
+            for r in 0..8 {
+                let mut out = [0u8; 64];
+                for col in 0..16 {
+                    let mut sum: i64 = 0;
+                    for k in 0..32 {
+                        // B is 32 logical rows of 16 bytes packed into
+                        // 8 tile rows of 64 bytes (four rows per tile row).
+                        sum += i64::from(a_bytes[r][k] as i8)
+                            * i64::from(b_bytes[k / 4][(k % 4) * 16 + col] as i8);
+                    }
+                    let dest_bytes = row_bytes(&dest[r]);
+                    let current =
+                        i32::from_le_bytes(dest_bytes[col * 4..col * 4 + 4].try_into().unwrap());
+                    let value = current.saturating_add(sum as i32).clamp(i32::MIN, i32::MAX);
+                    out[col * 4..col * 4 + 4].copy_from_slice(&value.to_le_bytes());
+                }
+                dest[r] = pack_row(&out);
+            }
+            write_tmm(cpu, dst, &dest)
+        }
+        _ => Err(Stop::Unsupported),
+    }
+}
+
 fn dispatch_two(cpu: &mut Machine<'_>, decoded: &Decoded, second: u8, width: u8) -> Outcome<()> {
     match second {
         0x80..=0x8f => {
@@ -1231,6 +1850,146 @@ fn dispatch_two(cpu: &mut Machine<'_>, decoded: &Decoded, second: u8, width: u8)
         0x1f | 0x1e => {
             cpu.rule("nop");
             Ok(())
+        }
+        0x10 => {
+            // MOVSS/MOVSD/MOVUPS/MOVUPD: load the scalar or both lanes.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            if decoded.operand_16 {
+                let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+                cpu.rule("movupd");
+                write_xmm_lo(cpu, dst, lo)?;
+                write_xmm_hi(cpu, dst, hi)
+            } else if decoded.rep == 2 {
+                let value = read_scalar_rm(cpu, decoded, 32)?;
+                cpu.rule("movss");
+                write_xmm_lo(
+                    cpu,
+                    dst,
+                    (value as u64) | (read_xmm_lo(cpu, dst)? & 0xffff_ffff_0000_0000),
+                )
+            } else if decoded.rep == 1 {
+                let value = read_scalar_rm(cpu, decoded, 64)?;
+                cpu.rule("movsd");
+                write_xmm_lo(cpu, dst, value)?;
+                write_xmm_hi(cpu, dst, 0)
+            } else {
+                let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+                cpu.rule("movups");
+                write_xmm_lo(cpu, dst, lo)?;
+                write_xmm_hi(cpu, dst, hi)
+            }
+        }
+        0x28 => {
+            // MOVAPS/MOVAPD: move both lanes.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+            cpu.rule(if decoded.operand_16 {
+                "movapd"
+            } else {
+                "movaps"
+            });
+            write_xmm_lo(cpu, dst, lo)?;
+            write_xmm_hi(cpu, dst, hi)
+        }
+        0x51 => {
+            // SQRTSS/SQRTSD.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let value = read_scalar_rm(cpu, decoded, if decoded.rep == 1 { 64 } else { 32 })?;
+            cpu.rule(if decoded.rep == 1 { "sqrtsd" } else { "sqrtss" });
+            if decoded.rep == 1 {
+                write_xmm_lo(cpu, dst, f64::from_bits(value).sqrt().to_bits())
+            } else {
+                write_xmm_lo(
+                    cpu,
+                    dst,
+                    (f32::from_bits(value as u32).sqrt().to_bits() as u64)
+                        | (read_xmm_lo(cpu, dst)? & 0xffff_ffff_0000_0000),
+                )
+            }
+        }
+        0x58 => scalar_fp(
+            cpu,
+            decoded,
+            if decoded.rep == 1 { "addsd" } else { "addss" },
+            decoded.rep == 1,
+        ),
+        0x59 => scalar_fp(
+            cpu,
+            decoded,
+            if decoded.rep == 1 { "mulsd" } else { "mulss" },
+            decoded.rep == 1,
+        ),
+        0x5c => scalar_fp(
+            cpu,
+            decoded,
+            if decoded.rep == 1 { "subsd" } else { "subss" },
+            decoded.rep == 1,
+        ),
+        0x5e => scalar_fp(
+            cpu,
+            decoded,
+            if decoded.rep == 1 { "divsd" } else { "divss" },
+            decoded.rep == 1,
+        ),
+        0x5a => {
+            // CVTSS2SD (F3) / CVTSD2SS (F2).
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            if decoded.rep == 2 {
+                let value = read_scalar_rm(cpu, decoded, 32)?;
+                cpu.rule("cvtss2sd");
+                write_xmm_lo(cpu, dst, f64::from(f32::from_bits(value as u32)).to_bits())
+            } else if decoded.rep == 1 {
+                let value = read_scalar_rm(cpu, decoded, 64)?;
+                cpu.rule("cvtsd2ss");
+                write_xmm_lo(
+                    cpu,
+                    dst,
+                    (f64::from_bits(value) as f32).to_bits() as u64
+                        | (read_xmm_lo(cpu, dst)? & 0xffff_ffff_0000_0000),
+                )
+            } else {
+                Err(Stop::Unsupported)
+            }
+        }
+        0xef => {
+            // PXOR: xor both lanes.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+            cpu.rule("pxor");
+            write_xmm_lo(cpu, dst, read_xmm_lo(cpu, dst)? ^ lo)?;
+            write_xmm_hi(cpu, dst, read_xmm_hi(cpu, dst)? ^ hi)
+        }
+        0xd4 => {
+            // PADDQ: add both 64-bit lanes.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+            cpu.rule("paddq");
+            write_xmm_lo(cpu, dst, read_xmm_lo(cpu, dst)?.wrapping_add(lo))?;
+            write_xmm_hi(cpu, dst, read_xmm_hi(cpu, dst)?.wrapping_add(hi))
+        }
+        0xfb => {
+            // PSUBQ: subtract both 64-bit lanes.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+            cpu.rule("psubq");
+            write_xmm_lo(cpu, dst, read_xmm_lo(cpu, dst)?.wrapping_sub(lo))?;
+            write_xmm_hi(cpu, dst, read_xmm_hi(cpu, dst)?.wrapping_sub(hi))
+        }
+        0xfd => {
+            // PADDW: add 16-bit elements in both lanes.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+            cpu.rule("paddw");
+            write_xmm_lo(cpu, dst, add_elements(read_xmm_lo(cpu, dst)?, lo, 16))?;
+            write_xmm_hi(cpu, dst, add_elements(read_xmm_hi(cpu, dst)?, hi, 16))
+        }
+        0xf9 => {
+            // PSUBW: subtract 16-bit elements in both lanes.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+            cpu.rule("psubw");
+            write_xmm_lo(cpu, dst, sub_elements(read_xmm_lo(cpu, dst)?, lo, 16))?;
+            write_xmm_hi(cpu, dst, sub_elements(read_xmm_hi(cpu, dst)?, hi, 16))
         }
         _ => Err(Stop::Unsupported),
     }
