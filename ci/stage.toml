@@ -278,6 +278,12 @@ required_tests = [
     "crates/rax-core/tests/runtime.rs",
     "crates/rax-core/tests/sandbox.rs",
     "crates/rax-core/tests/session.rs",
+    "crates/rax-core/tests/sse.rs",
+    "crates/rax-core/tests/avx.rs",
+    "crates/rax-core/tests/neon.rs",
+    "crates/rax-core/tests/avx512.rs",
+    "crates/rax-core/tests/amx.rs",
+    "crates/rax-core/tests/avx10.rs",
     "crates/rax-core/tests/values.rs",
     "crates/rax-protocol/tests/transport.rs",
     "crates/rax-ui/tests/inspector.rs",
@@ -357,7 +363,7 @@ required_tests = [
 "ci/analysis.toml" = "8807640afd2ef5e9b9ed7d5b33d6394ccbb337adeea604291a3ed0252c9cc666"
 "ci/architecture.toml" = "8d299a1a8ebea8811419070162dca1267832e6eeb999c3b162a7d69fd5c4f04a"
 "ci/cargo-notices.toml" = "f573fde6597e32021fabd88b66125619da42d30dcbb99c447388b7830a7a3030"
-"ci/red.toml" = "8f97eece41fe70b45b4426b3d825b69e80c823eff741f23476c65366cb3d2ec1"
+"ci/red.toml" = "fc7534c06965e268c6f3bb819fd968f67cb99f01c7a10a1ca232c76fc4b32fb2"
 "ci/third-party.toml" = "b49992e7af8c921dd7e3e03fdecf4c876af62532068a7bfe8984c8f778fc1b01"
 "ci/toolchains.toml" = "f34783756fcf778463fdca9e92e3f71ae8955a441ac589fb7ed587d8d8ac2306"
 "crates/rax-core/src/domain/instruction/qemu.rs" = "27f9ed07eb644cd809d6d5948b960252095010fa53453e22a2f02d7512c40ed0"
@@ -525,6 +531,12 @@ process = "rax-core"
 runtime = "rax-core"
 sandbox = "rax-core"
 session = "rax-core"
+sse = "rax-core"
+avx = "rax-core"
+neon = "rax-core"
+avx512 = "rax-core"
+amx = "rax-core"
+avx10 = "rax-core"
 values = "rax-core"
 transport = "rax-protocol"
 inspector = "rax-ui"
@@ -677,6 +689,92 @@ engine_coverage = [
     "x86_e3_word_forms_and_backward_paths",
     "x86_string_op_remaining_error_paths",
     "x86_loopne_loope_zero_counter_falls_through",
+]
+sse = [
+    "movss_loads_scalar_and_preserves_upper",
+    "addss_adds_scalars",
+    "addsd_adds_doubles",
+    "subss_subtracts_scalars",
+    "mulss_multiplies_scalars",
+    "divss_divides_scalars",
+    "sqrtss_computes_square_root",
+    "cvtss2sd_converts_single_to_double",
+    "pxor_xors_lanes",
+    "paddq_adds_64bit_lanes",
+    "psubq_subtracts_64bit_lanes",
+    "movaps_moves_both_lanes",
+    "movups_loads_from_memory",
+    "unsupported_sse_form_is_rejected",
+    "sse_error_paths",
+    "sse_remaining_forms_and_error_paths",
+    "sse_write_error_paths",
+    "sse_second_write_and_lane_error_paths",
+    "sse_hi_lane_read_error_paths",
+    "sse_first_lane_and_movupd_error_paths",
+]
+avx = [
+    "vmovups_ymm_moves_four_lanes",
+    "vmovups_xmm_moves_two_lanes",
+    "vaddss_adds_scalars",
+    "vpaddq_adds_ymm_lanes",
+    "vpxor_xors_ymm_lanes",
+    "unsupported_vex_form_is_rejected",
+    "avx_error_paths",
+    "avx_remaining_error_and_forms",
+    "avx_last_error_and_fallthrough",
+]
+neon = [
+    "add_16b_adds_byte_lanes",
+    "add_8h_adds_halfword_lanes",
+    "sub_4s_subtracts_word_lanes",
+    "and_16b_and_merges_lanes",
+    "orr_16b_or_merges_lanes",
+    "eor_16b_xors_lanes",
+    "add_2d_adds_double_lanes",
+    "fadd_2d_adds_doubles",
+    "fsub_4s_subtracts_singles",
+    "fmul_2d_multiplies_doubles",
+    "unsupported_neon_form_is_rejected",
+    "neon_error_paths",
+    "neon_d_form_and_single_precision",
+    "neon_write_and_read_error_paths",
+    "neon_rn_unseeded_paths",
+    "neon_bit31_set_is_rejected",
+]
+avx512 = [
+    "vpaddq_zmm_adds_eight_lanes",
+    "vpaddq_zmm_masked_merges",
+    "vpaddq_zmm_masked_zeroing",
+    "vpxorq_zmm_xors_lanes",
+    "vpsubq_zmm_subtracts_lanes",
+    "vmovdqu64_zmm_moves_lanes",
+    "vpaddq_ymm_256bit",
+    "unsupported_evex_form_is_rejected",
+    "evex_error_paths",
+    "avx512_128bit_and_error_paths",
+    "avx512_last_error_paths",
+    "avx512_final_paths",
+    "avx512_vpxorq_first_lane_errors",
+    "avx512_vpsubq_error_paths",
+    "avx512_0f3a_truncated_imm8",
+]
+amx = [
+    "tilezero_zeroes_all_rows",
+    "tileloadd_loads_rows_from_memory",
+    "tdpbssd_computes_dot_product",
+    "unsupported_amx_form_is_rejected",
+    "amx_error_paths",
+    "amx_remaining_error_paths",
+    "amx_tdpbssd_write_error",
+]
+avx10 = [
+    "vaddps_zmm_adds_singles",
+    "vsubps_zmm_subtracts_singles",
+    "vmulps_zmm_multiplies_singles",
+    "vdivps_zmm_divides_singles",
+    "vaddps_masked_merges_elements",
+    "avx10_error_paths",
+    "vaddps_masked_zeroing",
 ]
 arithmetic = [
     "requires_unicorn_sub_and_real_auxiliary_borrow",

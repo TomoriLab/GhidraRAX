@@ -27,6 +27,44 @@ mode = "series"
 "ghidrarax.infrastructure.records.LocalRecordsTest.fixedWidthWordsAreNeverRoundedAndSessionsNeverCollide" = "stored analysis"
 "engine_expansion.kill_entry_prologue_executes" = "kill-prologue"
 "differential.engine_matches_unicorn_for_the_reviewed_corpus" = "unicorn-corpus"
+"sse.movss_loads_scalar_and_preserves_upper" = "sse-scalar"
+"sse.addss_adds_scalars" = "sse-scalar"
+"sse.addsd_adds_doubles" = "sse-scalar"
+"sse.subss_subtracts_scalars" = "sse-scalar"
+"sse.mulss_multiplies_scalars" = "sse-scalar"
+"sse.divss_divides_scalars" = "sse-scalar"
+"sse.sqrtss_computes_square_root" = "sse-scalar"
+"sse.cvtss2sd_converts_single_to_double" = "sse-scalar"
+"sse.pxor_xors_lanes" = "sse-integer"
+"sse.paddq_adds_64bit_lanes" = "sse-integer"
+"sse.psubq_subtracts_64bit_lanes" = "sse-integer"
+"sse.movaps_moves_both_lanes" = "sse-moves"
+"sse.movups_loads_from_memory" = "sse-moves"
+"sse.unsupported_sse_form_is_rejected" = "sse-reject"
+"avx.vmovups_ymm_moves_four_lanes" = "avx-ymm"
+"avx.vpaddq_adds_ymm_lanes" = "avx-ymm"
+"avx.vpxor_xors_ymm_lanes" = "avx-ymm"
+"avx.vmovups_xmm_moves_two_lanes" = "avx-xmm"
+"avx.vaddss_adds_scalars" = "avx-xmm"
+"avx.unsupported_vex_form_is_rejected" = "avx-reject"
+"neon.add_16b_adds_byte_lanes" = "neon-integer"
+"neon.add_2d_adds_double_lanes" = "neon-integer"
+"neon.fadd_2d_adds_doubles" = "neon-fp"
+"neon.fmul_2d_multiplies_doubles" = "neon-fp"
+"neon.unsupported_neon_form_is_rejected" = "neon-reject"
+"avx512.vpaddq_zmm_adds_eight_lanes" = "avx512-zmm"
+"avx512.vpaddq_zmm_masked_merges" = "avx512-mask"
+"avx512.vpaddq_zmm_masked_zeroing" = "avx512-mask"
+"avx512.vpxorq_zmm_xors_lanes" = "avx512-zmm"
+"avx512.unsupported_evex_form_is_rejected" = "avx512-reject"
+"amx.tilezero_zeroes_all_rows" = "amx-tile"
+"amx.tileloadd_loads_rows_from_memory" = "amx-tile"
+"amx.tdpbssd_computes_dot_product" = "amx-dot"
+"amx.unsupported_amx_form_is_rejected" = "amx-reject"
+"avx10.vaddps_zmm_adds_singles" = "avx10-fp"
+"avx10.vsubps_zmm_subtracts_singles" = "avx10-fp"
+"avx10.vmulps_zmm_multiplies_singles" = "avx10-fp"
+"avx10.vaddps_masked_merges_elements" = "avx10-mask"
 "engine_coverage.adc_and_sbb_cover_carry_paths" = "engine-coverage"
 "engine_coverage.inc_and_dec_preserve_carry" = "engine-coverage"
 "engine_coverage.immediate_sizes_follow_prefixes_and_rex" = "engine-coverage"
@@ -150,3 +188,39 @@ stage = "8"
 marker = "crates/rax-core/tests/engine_coverage.rs"
 modules = ["rax-core"]
 suites = ["engine_coverage"]
+
+[[steps]]
+stage = "8"
+marker = "crates/rax-core/tests/sse.rs"
+modules = ["rax-core"]
+suites = ["sse"]
+
+[[steps]]
+stage = "8"
+marker = "crates/rax-core/tests/avx.rs"
+modules = ["rax-core"]
+suites = ["avx"]
+
+[[steps]]
+stage = "8"
+marker = "crates/rax-core/tests/neon.rs"
+modules = ["rax-core"]
+suites = ["neon"]
+
+[[steps]]
+stage = "8"
+marker = "crates/rax-core/tests/avx512.rs"
+modules = ["rax-core"]
+suites = ["avx512"]
+
+[[steps]]
+stage = "8"
+marker = "crates/rax-core/tests/amx.rs"
+modules = ["rax-core"]
+suites = ["amx"]
+
+[[steps]]
+stage = "8"
+marker = "crates/rax-core/tests/avx10.rs"
+modules = ["rax-core"]
+suites = ["avx10"]
