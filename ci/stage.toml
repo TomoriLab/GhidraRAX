@@ -50,6 +50,7 @@ required_files = [
     "crates/rax-core/src/domain/instruction/builtins.rs",
     "crates/rax-core/src/domain/instruction/contracts.rs",
     "crates/rax-core/src/domain/instruction/cpu.rs",
+    "crates/rax-core/src/domain/instruction/decode.rs",
     "crates/rax-core/src/domain/instruction/foreign.rs",
     "crates/rax-core/src/domain/instruction/qemu.rs",
     "crates/rax-core/src/domain/instruction/unicorn.rs",
@@ -267,6 +268,9 @@ required_tests = [
     "crates/rax-application/tests/reconstruction.rs",
     "crates/rax-core/tests/arithmetic.rs",
     "crates/rax-core/tests/bitwise.rs",
+    "crates/rax-core/tests/differential.rs",
+    "crates/rax-core/tests/engine_expansion.rs",
+    "crates/rax-core/tests/engine_coverage.rs",
     "crates/rax-core/tests/elf.rs",
     "crates/rax-core/tests/instructions.rs",
     "crates/rax-core/tests/ports.rs",
@@ -353,11 +357,11 @@ required_tests = [
 "ci/analysis.toml" = "8807640afd2ef5e9b9ed7d5b33d6394ccbb337adeea604291a3ed0252c9cc666"
 "ci/architecture.toml" = "8d299a1a8ebea8811419070162dca1267832e6eeb999c3b162a7d69fd5c4f04a"
 "ci/cargo-notices.toml" = "f573fde6597e32021fabd88b66125619da42d30dcbb99c447388b7830a7a3030"
-"ci/red.toml" = "72fc942141452127cef2bd725db03bca65f48753534528ed90dd4000d32ef634"
-"ci/third-party.toml" = "f50afa11468434f840ed748cacc9dd808811491bff882d04787e9aae4bb30f2b"
+"ci/red.toml" = "8f97eece41fe70b45b4426b3d825b69e80c823eff741f23476c65366cb3d2ec1"
+"ci/third-party.toml" = "b49992e7af8c921dd7e3e03fdecf4c876af62532068a7bfe8984c8f778fc1b01"
 "ci/toolchains.toml" = "f34783756fcf778463fdca9e92e3f71ae8955a441ac589fb7ed587d8d8ac2306"
 "crates/rax-core/src/domain/instruction/qemu.rs" = "27f9ed07eb644cd809d6d5948b960252095010fa53453e22a2f02d7512c40ed0"
-"crates/rax-core/src/domain/instruction/unicorn.rs" = "a6cc5ed5a6db8070ffa6d7aa066e7b999e87eb312292bcb2b7616de931f82f26"
+"crates/rax-core/src/domain/instruction/unicorn.rs" = "ed6865d18519d70dd8bfce6910587b72c40363a22bc04be710c054dcfa7a1562"
 "docs/cpu-smoke-cases.csv" = "44d237cf06a83882dbbb644351e26f6b34ebefa8c0402f39bd5406b4fd6c1bbb"
 "docs/engine-port-matrix.csv" = "62a776ca0b7d06d602641319ee4b9beeecf65d8f0635f474e0f3652599e4acb1"
 "extension/gradle/wrapper/gradle-wrapper.jar" = "238e777fcddd7e34f9708186085def2abd6e08e658505b38718d79d74c21abd5"
@@ -401,7 +405,7 @@ required_tests = [
 "licenses/unicorn/COPYING.LESSER" = "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
 "licenses/unicorn/COPYING.LIB-2.0" = "cc535c21133c895b56b374c8a1dc1eb948d99003ed2b47372069456b62f42b24"
 "licenses/unicorn/HEADER" = "58d42a8c7c1d8c8637069583f0dd9698247eb44257e1337cd0390064db3e32ef"
-"licenses/unicorn/NOTICE.md" = "5d4f4a68f48b6b521dafcbf914d830581ac557ba97206097f3e50446be099d2b"
+"licenses/unicorn/NOTICE.md" = "480e3f573445cd7d00177e3f8451f7ca0ac830a2324b0995668e53d1b3b459c7"
 "licenses/unicorn/RELINK.md" = "6aed2121661bdb8dcbb551e5d05b190904cdceecf47c149a10f1b23bf08a8207"
 "rust-toolchain.toml" = "a28f5dcc5cbeb3fe45425efaf10a4bb1a46cd22b50af04328f394b39a3fd1636"
 "tests/fixtures/analysis-cases.tsv" = "0eae1d3c3fdfe28883d0b9d66fc5f10147d7328883501a7031351d115d385863"
@@ -452,6 +456,7 @@ sources = [
     "crates/rax-core/src/domain/instruction/builtins.rs",
     "crates/rax-core/src/domain/instruction/contracts.rs",
     "crates/rax-core/src/domain/instruction/cpu.rs",
+    "crates/rax-core/src/domain/instruction/decode.rs",
     "crates/rax-core/src/domain/instruction/foreign.rs",
     "crates/rax-core/src/domain/instruction/qemu.rs",
     "crates/rax-core/src/domain/instruction/unicorn.rs",
@@ -510,6 +515,9 @@ provenance = "rax-application"
 reconstruction = "rax-application"
 arithmetic = "rax-core"
 bitwise = "rax-core"
+differential = "rax-core"
+engine_expansion = "rax-core"
+engine_coverage = "rax-core"
 elf = "rax-core"
 instructions = "rax-core"
 ports = "rax-core"
@@ -586,6 +594,89 @@ reconstruction = [
     "strings_are_anchored_to_the_last_actual_writer_of_every_byte",
     "adjacent_or_incomplete_buffers_are_kept_separate",
     "stack_load_widths_and_unchanged_neighbor_text_are_independent",
+]
+differential = [
+    "engine_matches_unicorn_for_the_reviewed_corpus",
+]
+engine_expansion = [
+    "kill_entry_prologue_executes",
+    "getopt_branch_forms_execute",
+    "general_integer_forms_execute",
+    "aarch64_data_processing_forms_execute",
+]
+engine_coverage = [
+    "adc_and_sbb_cover_carry_paths",
+    "inc_and_dec_preserve_carry",
+    "immediate_sizes_follow_prefixes_and_rex",
+    "moffs_and_sib_forms_resolve_addresses",
+    "decode_rejects_truncated_and_bad_forms",
+    "x86_table_encodings_execute_with_seeded_state",
+    "all_jcc_conditions_evaluate",
+    "alu_reg_form_and_byte_accumulator",
+    "shifts_cover_zero_count_and_all_kinds",
+    "div_and_idiv_cover_widths_and_faults",
+    "group_f_and_stack_and_flag_ops",
+    "rip_relative_overflow_and_address32_mask",
+    "reg_form_alu_and_accumulator_opcodes",
+    "decode_edge_forms",
+    "div_overflow_faults",
+    "reg_form_xor_adc_and_div_range_checks",
+    "remaining_x86_branches",
+    "sib_index_and_no_index_forms",
+    "remaining_x86_div_and_cmp_branches",
+    "cmp_eax_imm32_writes_only_flags",
+    "xor_eax_imm32",
+    "group_f_rex_extended_reg_is_unsupported",
+    "adc_and_sbb_eax_imm32",
+    "xor_self_clears_carry_via_logic_flags",
+    "imm8_group_test_and_moffs_and_d0_forms",
+    "xchg_reg_reg_swaps",
+    "movzx_movsx_and_movsx_d",
+    "high_byte_registers_and_short_circuit_conditions",
+    "byte_rm_and_reg_alu_forms",
+    "div_idiv_extreme_operands",
+    "sib_index_four_without_rex_x_means_no_index",
+    "shift_by_imm8_and_sign_extend_forms",
+    "arm_table_encodings_execute_with_seeded_state",
+    "arm_all_condition_codes_evaluate",
+    "arm_shift_sign_and_bitfield_edges",
+    "arm_register_offset_extensions_and_pair_edges",
+    "arm_invalid_and_unaligned_forms",
+    "arm_remaining_handler_edges",
+    "arm_error_propagation_edges",
+    "arm_adds_ext_xzr_skips_destination_write",
+    "arm_lsl_extension_missing_source",
+    "arm_condition_short_circuit_paths",
+    "arm_dispatch_short_circuit_edges",
+    "arm_extended_32bit_forms",
+    "arm_gt_with_zero_flag_short_circuits",
+    "arm_address_overflow_and_write_error_paths",
+    "arm_condition_v_flag_and_ccmp_else_paths",
+    "arm_final_error_paths",
+    "arm_load_store_register_and_load_error_paths",
+    "arm_missing_input_paths",
+    "arm_omitted_register_paths",
+    "arm_remaining_error_paths",
+    "arm_second_flag_and_write_error_paths",
+    "arm_transfer_load_error_paths",
+    "x86_div_accumulator_and_address_fault_paths",
+    "x86_div_accumulator_with_distinct_divisor",
+    "x86_each_flag_write_failure",
+    "x86_error_paths_with_mutated_seeds",
+    "x86_every_opcode_with_memory_modrm_is_handled",
+    "x86_every_opcode_with_modrm_is_handled",
+    "x86_imul_imm32_consumes_immediate",
+    "x86_max_version_write_paths",
+    "x86_omitted_register_and_flag_paths",
+    "x86_read_error_paths_for_basic_forms",
+    "x86_self_xor_inc_dec_neg_error_paths",
+    "x86_self_xor_non_eax_and_misc_error_paths",
+    "x86_truncated_encodings_report_unsupported",
+    "x86_e3_forms_execute",
+    "x86_e3_error_paths",
+    "x86_e3_word_forms_and_backward_paths",
+    "x86_string_op_remaining_error_paths",
+    "x86_loopne_loope_zero_counter_falls_through",
 ]
 arithmetic = [
     "requires_unicorn_sub_and_real_auxiliary_borrow",

@@ -2,8 +2,11 @@
 
 Copyright (c) 2008 Fabrice Bellard
 
-The two routines in `crates/rax-core/src/domain/instruction/unicorn.rs`
-adapt `compute_all_add` and `compute_all_sub` from Unicorn 2.1.4. The
+The routines in `crates/rax-core/src/domain/instruction/unicorn.rs`
+adapt `compute_all_add`, `compute_all_adc`, `compute_all_sub`,
+`compute_all_sbb`, `compute_all_logic`, `compute_all_inc`,
+`compute_all_dec`, `compute_all_shl`, `compute_all_sar` and
+`compute_all_mul` from Unicorn 2.1.4. The
 [original header](https://github.com/unicorn-engine/unicorn/blob/8028ec436f2d9376525352dd38ed9ed6b9f6be10/qemu/target/i386/cc_helper_template.h)
 permits version 2 of the GNU Library General Public License or any later
 version. The Rust adaptation uses LGPL-2.1-or-later. Its complete notice

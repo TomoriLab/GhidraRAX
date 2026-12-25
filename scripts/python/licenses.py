@@ -220,7 +220,19 @@ def check_manifest(data):
     require(
         evidence["basis"] == donor["review_basis"]
         and evidence["revision"] == donor["revision"]
-        and evidence["ranges"] == ["42-54", "82-94"],
+        and evidence["ranges"]
+        == [
+            "42-60",
+            "61-81",
+            "82-102",
+            "103-125",
+            "126-138",
+            "139-154",
+            "155-170",
+            "171-189",
+            "190-206",
+            "207-219",
+        ],
         "unverified x86 donor",
     )
     for path, digest in [

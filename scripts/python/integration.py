@@ -339,11 +339,11 @@ def branch_evidence(folder, env):
                 step=step,
                 monitored=True,
                 applications=1,
-                executions=1,
+                executions=0,
                 loads=[],
                 writes=names,
             )
-            require(result["entered"] == result["returned"] == 0, "Ghidra route used a port")
+            require(result["entered"] == result["returned"] == 1, "Rust port not entered")
             pc = step["change"]["next_pc"]
             reads = writes
         call("save", "receipt", key=key, version=view["version"], steps=steps, stop="complete")
@@ -426,7 +426,7 @@ def branch_evidence(folder, env):
             step=step,
             monitored=True,
             applications=1,
-            executions=1,
+            executions=0,
             loads=[],
             writes=["PC"],
         )

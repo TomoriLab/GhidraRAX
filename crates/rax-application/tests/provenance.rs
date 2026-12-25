@@ -56,7 +56,10 @@ fn branch_points_to_the_producer_only_after_storage() {
     let flags = first.change.writes.clone();
     let host = |step: &Step| HostEffects {
         monitored: true,
-        executions: 1,
+        executions: u32::from(matches!(
+            step.change.route,
+            rax_core::Route::Ghidra | rax_core::Route::GhidraCorrected
+        )),
         applications: 1,
         loads: vec![],
         writes: step
