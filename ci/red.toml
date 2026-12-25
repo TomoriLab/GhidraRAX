@@ -124,6 +124,12 @@ mode = "series"
 "avx512_store.evex_store_error_paths" = "avx512-store"
 "avx512_store.evex_store_alias_write_error_paths" = "avx512-store"
 "avx512_store.evex_store_hi_alias_write_error" = "avx512-store"
+"amx_store.tilestore_writes_rows_to_memory" = "amx-store"
+"amx_store.tdpbusud_uses_unsigned_a_signed_b" = "amx-store"
+"amx_store.tdpbusd_uses_signed_a_unsigned_b" = "amx-store"
+"amx_store.tdpbuusd_uses_unsigned_operands" = "amx-store"
+"amx_store.unsupported_amx_store_form_is_rejected" = "amx-store"
+"amx_store.tilestore_error_paths" = "amx-store"
 "engine_coverage.adc_and_sbb_cover_carry_paths" = "engine-coverage"
 "engine_coverage.inc_and_dec_preserve_carry" = "engine-coverage"
 "engine_coverage.immediate_sizes_follow_prefixes_and_rex" = "engine-coverage"
@@ -301,3 +307,9 @@ stage = "8"
 marker = "crates/rax-core/tests/avx512_store.rs"
 modules = ["rax-core"]
 suites = ["avx512_store"]
+
+[[steps]]
+stage = "8"
+marker = "crates/rax-core/tests/amx_store.rs"
+modules = ["rax-core"]
+suites = ["amx_store"]

@@ -1787,19 +1787,52 @@ fn dispatch_amx(cpu: &mut Machine<'_>, decoded: &Decoded) -> Outcome<()> {
             }
             Ok(())
         }
+        0x4c => {
+            // TILESTORE: store 8 rows of 64 bytes with a 64-byte stride.
+            let Rm::Memory {
+                base,
+                index,
+                scale,
+                disp,
+                rip_relative,
+            } = decoded.rm
+            else {
+                return Err(Stop::Unsupported);
+            };
+            let at = address(cpu, decoded, base, index, scale, disp, rip_relative)?;
+            cpu.rule("tilestore");
+            for row in 0..8 {
+                let bytes = row_bytes(&read_tmm_row(cpu, dst, row)?);
+                for lane in 0..8 {
+                    cpu.store(
+                        at.wrapping_add((row * 8 + lane) as u64 * 8),
+                        64,
+                        u64::from_le_bytes(bytes[lane * 8..lane * 8 + 8].try_into().unwrap()),
+                    )?;
+                }
+            }
+            Ok(())
+        }
         0x5e => {
-            // TDPBSSD: signed byte dot product into the destination tile.
+            // TDPB*UD: byte dot product into the destination tile.
             // dest[r][col] += sum_k A[r][k] * B[k][col], saturating to i32.
+            // The pp field selects the signedness of A and B.
             let vex = decoded.vex.unwrap();
+            let (a_signed, b_signed, rule) = match vex.pp {
+                3 => (true, true, "tdpbssd"),
+                1 => (true, false, "tdpbusd"),
+                2 => (false, true, "tdpbusud"),
+                _ => (false, false, "tdpbuusd"),
+            };
             let Rm::Register(src1) = decoded.rm else {
                 return Err(Stop::Unsupported);
             };
-            // TDPBSSD takes the A matrix from the ModRM operand and the
+            // TDPB*UD takes the A matrix from the ModRM operand and the
             // B matrix from the vvvv operand.
             let a = read_tmm(cpu, src1)?;
             let b = read_tmm(cpu, vex.vvvv)?;
             let mut dest = read_tmm(cpu, dst)?;
-            cpu.rule("tdpbssd");
+            cpu.rule(rule);
             let a_bytes: Vec<[u8; 64]> = a.iter().map(row_bytes).collect();
             let b_bytes: Vec<[u8; 64]> = b.iter().map(row_bytes).collect();
             for r in 0..8 {
@@ -1809,8 +1842,17 @@ fn dispatch_amx(cpu: &mut Machine<'_>, decoded: &Decoded) -> Outcome<()> {
                     for k in 0..32 {
                         // B is 32 logical rows of 16 bytes packed into
                         // 8 tile rows of 64 bytes (four rows per tile row).
-                        sum += i64::from(a_bytes[r][k] as i8)
-                            * i64::from(b_bytes[k / 4][(k % 4) * 16 + col] as i8);
+                        let a_value = if a_signed {
+                            i64::from(a_bytes[r][k] as i8)
+                        } else {
+                            i64::from(a_bytes[r][k])
+                        };
+                        let b_value = if b_signed {
+                            i64::from(b_bytes[k / 4][(k % 4) * 16 + col] as i8)
+                        } else {
+                            i64::from(b_bytes[k / 4][(k % 4) * 16 + col])
+                        };
+                        sum += a_value * b_value;
                     }
                     let dest_bytes = row_bytes(&dest[r]);
                     let current =
