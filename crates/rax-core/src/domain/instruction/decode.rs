@@ -168,6 +168,7 @@ fn modrm_needed(opcode: u8, opcode2: Option<u8>) -> bool {
             | 0x63
             | 0x69
             | 0x6b
+            | 0xd8..=0xdf
             | 0x80
             | 0x81
             | 0x83

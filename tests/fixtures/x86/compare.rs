@@ -1,4 +1,7 @@
 //! The independent oracle uses signed arithmetic, digit carry and a parity count.
+// The oracle only exercises the add and subtract helpers; the
+// remaining ported flag helpers are used by the product instead.
+#[allow(dead_code)]
 #[path = "../../../crates/rax-core/src/domain/instruction/unicorn.rs"]
 mod flags;
 

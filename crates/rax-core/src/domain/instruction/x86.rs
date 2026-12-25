@@ -1137,8 +1137,822 @@ fn dispatch(cpu: &mut Machine<'_>, decoded: &Decoded) -> Outcome<()> {
             cpu.rule("std");
             Ok(())
         }
+        0xd8..=0xdf => dispatch_x87(cpu, decoded),
         _ => Err(Stop::Unsupported),
     }
+}
+
+/// 80-bit extended-precision float: sign, biased exponent (bias
+/// 16383) and a 64-bit mantissa with the integer bit explicit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct F80 {
+    sign: bool,
+    exp: i32,
+    mantissa: u64,
+}
+
+impl F80 {
+    fn zero(sign: bool) -> Self {
+        F80 {
+            sign,
+            exp: 0,
+            mantissa: 0,
+        }
+    }
+
+    fn from_bits(lo: u64, hi: u64) -> Self {
+        F80 {
+            sign: hi & 0x8000 != 0,
+            exp: (hi & 0x7fff) as i32 - 16383,
+            mantissa: lo,
+        }
+    }
+
+    fn to_bits(self) -> (u64, u64) {
+        (
+            self.mantissa,
+            ((self.exp + 16383) as u64 & 0x7fff) | u64::from(self.sign) << 15,
+        )
+    }
+
+    fn from_f32(bits: u32) -> Self {
+        let sign = bits >> 31 != 0;
+        let exp = ((bits >> 23) & 0xff) as i32;
+        let frac = (bits & 0x7f_ffff) as u64;
+        if exp == 0xff {
+            return F80 {
+                sign,
+                exp: 16384,
+                mantissa: if frac == 0 { 0 } else { 0x8000_0000_0000_0000 },
+            };
+        }
+        if exp == 0 {
+            if frac == 0 {
+                return F80::zero(sign);
+            }
+            // Subnormal: normalize by shifting the mantissa up.
+            let mut mantissa = frac << 40;
+            let mut shift = 0;
+            while mantissa & 0x8000_0000_0000_0000 == 0 {
+                mantissa <<= 1;
+                shift += 1;
+            }
+            return F80 {
+                sign,
+                exp: -126 - shift,
+                mantissa,
+            };
+        }
+        F80 {
+            sign,
+            exp: exp - 127,
+            mantissa: (frac | 0x80_0000) << 40,
+        }
+    }
+
+    fn from_f64(bits: u64) -> Self {
+        let sign = bits >> 63 != 0;
+        let exp = ((bits >> 52) & 0x7ff) as i32;
+        let frac = bits & 0xf_ffff_ffff_ffff;
+        if exp == 0x7ff {
+            return F80 {
+                sign,
+                exp: 16384,
+                mantissa: if frac == 0 { 0 } else { 0x8000_0000_0000_0000 },
+            };
+        }
+        if exp == 0 {
+            if frac == 0 {
+                return F80::zero(sign);
+            }
+            let mut mantissa = frac << 11;
+            let mut shift = 0;
+            while mantissa & 0x8000_0000_0000_0000 == 0 {
+                mantissa <<= 1;
+                shift += 1;
+            }
+            return F80 {
+                sign,
+                exp: -1022 - shift,
+                mantissa,
+            };
+        }
+        F80 {
+            sign,
+            exp: exp - 1023,
+            mantissa: (frac | 0x10_0000_0000_0000) << 11,
+        }
+    }
+
+    fn from_i64(value: i64) -> Self {
+        if value == 0 {
+            return F80::zero(false);
+        }
+        let sign = value < 0;
+        let mut magnitude = value.unsigned_abs() as u128;
+        let mut exp = 63i32;
+        while magnitude & (1u128 << 63) == 0 {
+            magnitude <<= 1;
+            exp -= 1;
+        }
+        F80 {
+            sign,
+            exp,
+            mantissa: magnitude as u64,
+        }
+    }
+
+    fn to_f32(self) -> u32 {
+        if self.exp == 16384 {
+            return ((self.sign as u32) << 31) | (0xff << 23) | ((self.mantissa != 0) as u32) << 22;
+        }
+        if self.mantissa == 0 {
+            return (self.sign as u32) << 31;
+        }
+        let exp = self.exp + 127;
+        if exp >= 0xff {
+            return ((self.sign as u32) << 31)
+                | (0xff << 23)
+                | ((self.mantissa & 0x7fff_ffff_ffff_ffff != 0) as u32) << 22;
+        }
+        if exp <= 0 {
+            // Subnormal or zero.
+            let shift = 1 - exp + 40;
+            if shift >= 64 {
+                return (self.sign as u32) << 31;
+            }
+            let rounded = round_shift(self.mantissa as u128, shift as u32);
+            return ((self.sign as u32) << 31) | (rounded as u32 & 0x7f_ffff);
+        }
+        let rounded = round_shift(self.mantissa as u128, 40);
+        ((self.sign as u32) << 31) | ((exp as u32) << 23) | ((rounded as u32) & 0x7f_ffff)
+    }
+
+    fn to_f64(self) -> u64 {
+        if self.exp == 16384 {
+            return ((self.sign as u64) << 63)
+                | (0x7ff << 52)
+                | ((self.mantissa != 0) as u64) << 51;
+        }
+        if self.mantissa == 0 {
+            return (self.sign as u64) << 63;
+        }
+        let exp = self.exp + 1023;
+        if exp >= 0x7ff {
+            return ((self.sign as u64) << 63)
+                | (0x7ff << 52)
+                | ((self.mantissa & 0x7fff_ffff_ffff_ffff != 0) as u64) << 51;
+        }
+        if exp <= 0 {
+            let shift = 1 - exp + 11;
+            if shift >= 64 {
+                return (self.sign as u64) << 63;
+            }
+            let rounded = round_shift(self.mantissa as u128, shift as u32);
+            return ((self.sign as u64) << 63) | (rounded as u64 & 0xf_ffff_ffff_ffff);
+        }
+        let rounded = round_shift(self.mantissa as u128, 11);
+        ((self.sign as u64) << 63) | ((exp as u64) << 52) | (rounded as u64 & 0xf_ffff_ffff_ffff)
+    }
+
+    fn cmp(self, other: Self) -> Option<std::cmp::Ordering> {
+        use std::cmp::Ordering::*;
+        if self.is_nan() || other.is_nan() {
+            return None;
+        }
+        if self.mantissa == 0 && other.mantissa == 0 {
+            return Some(Equal);
+        }
+        if self.sign != other.sign {
+            return Some(if self.sign { Less } else { Greater });
+        }
+        let order = self
+            .exp
+            .cmp(&other.exp)
+            .then(self.mantissa.cmp(&other.mantissa));
+        Some(if self.sign { order.reverse() } else { order })
+    }
+
+    fn is_nan(self) -> bool {
+        self.exp == 16384 && self.mantissa != 0
+    }
+
+    fn is_infinity(self) -> bool {
+        self.exp == 16384 && self.mantissa == 0
+    }
+
+    fn negated(self) -> Self {
+        F80 {
+            sign: !self.sign,
+            exp: self.exp,
+            mantissa: self.mantissa,
+        }
+    }
+}
+
+/// Shift a 128-bit value right by `shift`, rounding to nearest even.
+fn round_shift(value: u128, shift: u32) -> u128 {
+    let kept = value >> shift;
+    let discarded = value & ((1u128 << shift) - 1);
+    let halfway = 1u128 << (shift - 1);
+    let above = discarded > halfway;
+    let tie = discarded == halfway && kept & 1 == 1;
+    if above || tie { kept + 1 } else { kept }
+}
+
+fn f80_add(a: F80, b: F80) -> F80 {
+    if a.is_nan() || b.is_nan() {
+        return F80 {
+            sign: false,
+            exp: 16384,
+            mantissa: 0x8000_0000_0000_0000,
+        };
+    }
+    if a.is_infinity() || b.is_infinity() {
+        if a.is_infinity() && b.is_infinity() && a.sign != b.sign {
+            return F80 {
+                sign: false,
+                exp: 16384,
+                mantissa: 0x8000_0000_0000_0000,
+            };
+        }
+        return if a.is_infinity() { a } else { b };
+    }
+    if a.mantissa == 0 {
+        return b;
+    }
+    if b.mantissa == 0 {
+        return a;
+    }
+    let (big, small, sign) = if a.exp >= b.exp {
+        (a, b, a.sign)
+    } else {
+        (b, a, b.sign)
+    };
+    let diff = (big.exp - small.exp) as u32;
+    let aligned = if diff >= 128 {
+        0
+    } else {
+        (small.mantissa as u128) >> diff
+    };
+    let mut result = if big.sign == small.sign {
+        big.mantissa as u128 + aligned
+    } else {
+        big.mantissa as u128 - aligned
+    };
+    let mut exp = big.exp;
+    if result == 0 {
+        return F80::zero(sign);
+    }
+    // The aligned operand lost its low bits, so the sum is exact
+    // unless it overflowed 64 bits; then shift right once, rounding
+    // the discarded bit.
+    if result >> 64 != 0 {
+        let rounded = if result & 1 == 1 && (result >> 1) & 1 == 1 {
+            (result >> 1) + 1
+        } else {
+            result >> 1
+        };
+        return F80 {
+            sign,
+            exp: exp + 1,
+            mantissa: rounded as u64,
+        };
+    }
+    while result & (1u128 << 63) == 0 {
+        result <<= 1;
+        exp -= 1;
+    }
+    F80 {
+        sign,
+        exp,
+        mantissa: result as u64,
+    }
+}
+
+fn f80_sub(a: F80, b: F80) -> F80 {
+    f80_add(a, b.negated())
+}
+
+fn f80_mul(a: F80, b: F80) -> F80 {
+    if a.is_nan() || b.is_nan() {
+        return F80 {
+            sign: false,
+            exp: 16384,
+            mantissa: 0x8000_0000_0000_0000,
+        };
+    }
+    let sign = a.sign != b.sign;
+    if a.is_infinity() || b.is_infinity() {
+        // Infinity times a finite zero is NaN; infinity times a
+        // nonzero finite value is infinity.
+        if (a.mantissa == 0 && !a.is_infinity()) || (b.mantissa == 0 && !b.is_infinity()) {
+            return F80 {
+                sign: false,
+                exp: 16384,
+                mantissa: 0x8000_0000_0000_0000,
+            };
+        }
+        return F80 {
+            sign,
+            exp: 16384,
+            mantissa: 0,
+        };
+    }
+    if a.mantissa == 0 || b.mantissa == 0 {
+        return F80::zero(sign);
+    }
+    // The product lies in [2^126, 2^128); shifting right by 63 puts
+    // the integer bit at position 63 or 64, with the low 63 bits
+    // available for rounding.
+    let shifted = (a.mantissa as u128) * (b.mantissa as u128);
+    let mut exp = a.exp + b.exp;
+    let mut head = shifted >> 63;
+    if head >> 64 != 0 {
+        head >>= 1;
+        exp += 1;
+    }
+    let low = shifted & ((1u128 << 63) - 1);
+    let above = low > (1u128 << 62);
+    let tie = low == (1u128 << 62) && head & 1 == 1;
+    let rounded = if above || tie { head + 1 } else { head };
+    F80 {
+        sign,
+        exp,
+        mantissa: rounded as u64,
+    }
+}
+
+fn f80_div(a: F80, b: F80) -> F80 {
+    if a.is_nan() || b.is_nan() {
+        return F80 {
+            sign: false,
+            exp: 16384,
+            mantissa: 0x8000_0000_0000_0000,
+        };
+    }
+    let sign = a.sign != b.sign;
+    if a.is_infinity() || b.is_infinity() {
+        // inf/inf and 0/inf are NaN and zero respectively; every
+        // other infinity combination is infinity.
+        if a.is_infinity() && b.is_infinity() {
+            return F80 {
+                sign: false,
+                exp: 16384,
+                mantissa: 0x8000_0000_0000_0000,
+            };
+        }
+        if b.is_infinity() {
+            return F80::zero(sign);
+        }
+        return F80 {
+            sign,
+            exp: 16384,
+            mantissa: 0,
+        };
+    }
+    if b.mantissa == 0 {
+        if a.mantissa == 0 {
+            return F80 {
+                sign: false,
+                exp: 16384,
+                mantissa: 0x8000_0000_0000_0000,
+            };
+        }
+        return F80 {
+            sign,
+            exp: 16384,
+            mantissa: 0,
+        };
+    }
+    if a.mantissa == 0 {
+        return F80::zero(sign);
+    }
+    // Compute the quotient scaled by 2^63 so it lands in [2^62, 2^64),
+    // keeping the remainder for round-to-nearest-even.
+    let numerator = (a.mantissa as u128) << 63;
+    let divisor = b.mantissa as u128;
+    let mut quotient = numerator / divisor;
+    let remainder = numerator % divisor;
+    let mut exp = a.exp - b.exp;
+    // Normalize so the integer bit sits at position 63.
+    if quotient & (1u128 << 63) == 0 {
+        quotient <<= 1;
+        exp -= 1;
+    }
+    // An exact tie (remainder * 2 == divisor) is impossible: it
+    // would require an even value to equal an odd one after
+    // factoring out the power of two in the divisor.
+    let round_up = remainder * 2 > divisor;
+    let rounded = if round_up { quotient + 1 } else { quotient };
+    F80 {
+        sign,
+        exp,
+        mantissa: rounded as u64,
+    }
+}
+
+fn isqrt(value: u128) -> u128 {
+    let mut root = 0u128;
+    let mut bit = 1u128 << 126;
+    let mut remaining = value;
+    while bit != 0 {
+        if remaining >= root + bit {
+            remaining -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+    root
+}
+
+fn f80_sqrt(a: F80) -> F80 {
+    if a.is_nan() || (a.sign && a.mantissa != 0) {
+        return F80 {
+            sign: false,
+            exp: 16384,
+            mantissa: 0x8000_0000_0000_0000,
+        };
+    }
+    if a.is_infinity() {
+        return a;
+    }
+    if a.mantissa == 0 {
+        return F80::zero(a.sign);
+    }
+    // Scale so the integer square root lands in [2^63, 2^64),
+    // splitting on the parity of the exponent.
+    let (input, exp) = if a.exp % 2 == 0 {
+        ((a.mantissa as u128) << 63, a.exp / 2)
+    } else {
+        ((a.mantissa as u128) << 64, (a.exp - 1) / 2)
+    };
+    let result = isqrt(input);
+    F80 {
+        sign: false,
+        exp,
+        mantissa: result as u64,
+    }
+}
+
+fn st_physical(top: u8, logical: u8) -> u8 {
+    (top & 7).wrapping_add(logical & 7) & 7
+}
+
+fn read_st(cpu: &Machine<'_>, top: u8, logical: u8) -> Outcome<F80> {
+    let phys = st_physical(top, logical);
+    Ok(F80::from_bits(
+        cpu.number(&format!("ST{phys}.LO"), 64)?,
+        cpu.number(&format!("ST{phys}.HI"), 64)?,
+    ))
+}
+
+fn write_st(cpu: &mut Machine<'_>, top: u8, logical: u8, value: F80) -> Outcome<()> {
+    let phys = st_physical(top, logical);
+    let (lo, hi) = value.to_bits();
+    cpu.register(&format!("ST{phys}.LO"), lo)?;
+    cpu.register(&format!("ST{phys}.HI"), hi)
+}
+
+/// Track TOP locally during an x87 instruction so reads and writes
+/// after a push or pop use the updated stack pointer.
+struct StackTop(u8);
+
+impl StackTop {
+    fn read(cpu: &Machine<'_>) -> Outcome<Self> {
+        Ok(StackTop((cpu.number("TOP", 8)? & 7) as u8))
+    }
+
+    fn push(&mut self, cpu: &mut Machine<'_>) -> Outcome<()> {
+        self.0 = self.0.wrapping_sub(1) & 7;
+        cpu.register("TOP", u64::from(self.0))
+    }
+
+    fn pop(&mut self, cpu: &mut Machine<'_>) -> Outcome<()> {
+        self.0 = self.0.wrapping_add(1) & 7;
+        cpu.register("TOP", u64::from(self.0))
+    }
+}
+
+/// x87 stack operations over the D8-DF opcode space. The match on
+/// the decoded form is the validation: unsupported forms report
+/// `Unsupported` before any stack state is read.
+fn dispatch_x87(cpu: &mut Machine<'_>, decoded: &Decoded) -> Outcome<()> {
+    let opcode = decoded.opcode;
+    let reg = decoded.reg & 7;
+    let register_form = matches!(decoded.rm, Rm::Register(_));
+    // D8 and memory forms use reg 4/5/6/7 as sub/subr/div/divr;
+    // DC and DE register forms reverse the operand order, swapping
+    // the sub/subr and div/divr pairs.
+    let dc_style = matches!(opcode, 0xdc | 0xde) && register_form;
+    let binary = |a: F80, b: F80| -> F80 {
+        match reg {
+            0 => f80_add(a, b),
+            1 => f80_mul(a, b),
+            4 if dc_style => f80_sub(b, a),
+            4 => f80_sub(a, b),
+            5 if dc_style => f80_sub(a, b),
+            5 => f80_sub(b, a),
+            6 if dc_style => f80_div(b, a),
+            6 => f80_div(a, b),
+            _ if dc_style => f80_div(a, b),
+            _ => f80_div(b, a),
+        }
+    };
+    let rule_name = |popped: bool| match (reg, popped, dc_style) {
+        (0, true, _) => "faddp",
+        (0, false, _) => "fadd",
+        (1, true, _) => "fmulp",
+        (1, false, _) => "fmul",
+        (4, true, _) => "fsubrp",
+        (4, false, true) => "fsubr",
+        (4, false, _) => "fsub",
+        (5, true, _) => "fsubp",
+        (5, false, true) => "fsub",
+        (5, false, _) => "fsubr",
+        (6, true, _) => "fdivrp",
+        (6, false, true) => "fdivr",
+        (6, false, _) => "fdiv",
+        (7, true, _) => "fdivp",
+        (7, false, true) => "fdiv",
+        _ => "fdivr",
+    };
+    match decoded.rm {
+        Rm::Register(i) => {
+            let i = i & 7;
+            let mut stack = StackTop::read(cpu)?;
+            match opcode {
+                0xd8 if matches!(reg, 0 | 1 | 4 | 5 | 6 | 7) => {
+                    let value = binary(read_st(cpu, stack.0, 0)?, read_st(cpu, stack.0, i)?);
+                    cpu.rule(rule_name(false));
+                    write_st(cpu, stack.0, 0, value)
+                }
+                0xd8 if matches!(reg, 2 | 3) => {
+                    let a = read_st(cpu, stack.0, 0)?;
+                    let b = read_st(cpu, stack.0, i)?;
+                    cpu.rule(if reg == 2 { "fcom" } else { "fcomp" });
+                    let sw = cpu.number("SW", 16)?;
+                    let mut flags = sw & !0x4900;
+                    match a.cmp(b) {
+                        None => flags |= 0x4000,
+                        Some(std::cmp::Ordering::Less) => flags |= 0x0100,
+                        Some(std::cmp::Ordering::Greater) => flags |= 0x0800,
+                        Some(std::cmp::Ordering::Equal) => {}
+                    }
+                    cpu.register("SW", flags)?;
+                    if reg == 3 { stack.pop(cpu) } else { Ok(()) }
+                }
+                0xd9 if (decoded.modrm.unwrap() & 0xf0, reg) == (0xc0, 0) => {
+                    let value = read_st(cpu, stack.0, i)?;
+                    stack.push(cpu)?;
+                    cpu.rule("fld");
+                    write_st(cpu, stack.0, 0, value)
+                }
+                0xd9 if (decoded.modrm.unwrap() & 0xf0, reg) == (0xd0, 2) && i == 0 => {
+                    cpu.rule("fnop");
+                    Ok(())
+                }
+                0xd9 if (decoded.modrm.unwrap() & 0xf0, reg) == (0xd0, 2) => {
+                    let value = read_st(cpu, stack.0, 0)?;
+                    cpu.rule("fst");
+                    write_st(cpu, stack.0, i, value)
+                }
+                0xd9 if (decoded.modrm.unwrap() & 0xf0, reg) == (0xd0, 3) => {
+                    let value = read_st(cpu, stack.0, 0)?;
+                    cpu.rule("fstp");
+                    write_st(cpu, stack.0, i, value)?;
+                    stack.pop(cpu)
+                }
+                0xd9 if (decoded.modrm.unwrap() & 0xf0, reg) == (0xe0, 4) && i == 0 => {
+                    let value = read_st(cpu, stack.0, 0)?;
+                    cpu.rule("fchs");
+                    write_st(cpu, stack.0, 0, value.negated())
+                }
+                0xd9 if (decoded.modrm.unwrap() & 0xf0, reg) == (0xe0, 4) && i == 1 => {
+                    let value = read_st(cpu, stack.0, 0)?;
+                    cpu.rule("fabs");
+                    write_st(
+                        cpu,
+                        stack.0,
+                        0,
+                        F80 {
+                            sign: false,
+                            exp: value.exp,
+                            mantissa: value.mantissa,
+                        },
+                    )
+                }
+                0xd9 if (decoded.modrm.unwrap() & 0xf0, reg) == (0xf0, 7) && i == 2 => {
+                    let value = read_st(cpu, stack.0, 0)?;
+                    cpu.rule("fsqrt");
+                    write_st(cpu, stack.0, 0, f80_sqrt(value))
+                }
+                0xdc if matches!(reg, 0 | 1 | 4 | 5 | 6 | 7) => {
+                    let value = binary(read_st(cpu, stack.0, i)?, read_st(cpu, stack.0, 0)?);
+                    cpu.rule(rule_name(false));
+                    write_st(cpu, stack.0, i, value)
+                }
+                0xdd if reg == 2 => {
+                    let value = read_st(cpu, stack.0, 0)?;
+                    cpu.rule("fst");
+                    write_st(cpu, stack.0, i, value)
+                }
+                0xdd if reg == 3 => {
+                    let value = read_st(cpu, stack.0, 0)?;
+                    cpu.rule("fstp");
+                    write_st(cpu, stack.0, i, value)?;
+                    stack.pop(cpu)
+                }
+                0xde if matches!(reg, 0 | 1 | 4 | 5 | 6 | 7) => {
+                    let value = binary(read_st(cpu, stack.0, i)?, read_st(cpu, stack.0, 0)?);
+                    cpu.rule(rule_name(true));
+                    // Write before popping: the result stays in
+                    // ST(i)'s physical register.
+                    write_st(cpu, stack.0, i, value)?;
+                    stack.pop(cpu)
+                }
+                0xdb if matches!(reg, 5 | 6) => {
+                    let a = read_st(cpu, stack.0, 0)?;
+                    let b = read_st(cpu, stack.0, i)?;
+                    cpu.rule(if reg == 6 { "fcomi" } else { "fucomi" });
+                    let (zf, pf, cf) = match a.cmp(b) {
+                        None => (true, true, true),
+                        Some(std::cmp::Ordering::Less) => (false, false, true),
+                        Some(std::cmp::Ordering::Equal) => (true, false, false),
+                        Some(std::cmp::Ordering::Greater) => (false, false, false),
+                    };
+                    flag(cpu, "ZF", zf)?;
+                    flag(cpu, "PF", pf)?;
+                    flag(cpu, "CF", cf)
+                }
+                0xdb if reg == 4 && i == 2 => {
+                    cpu.rule("fclex");
+                    cpu.register("SW", 0)
+                }
+                _ => Err(Stop::Unsupported),
+            }
+        }
+        Rm::Memory {
+            base,
+            index,
+            scale,
+            disp,
+            rip_relative,
+        } => {
+            let at = address(cpu, decoded, base, index, scale, disp, rip_relative)?;
+            let mut stack = StackTop::read(cpu)?;
+            match opcode {
+                0xd8 if matches!(reg, 0 | 1 | 4 | 5 | 6 | 7) => {
+                    let value = F80::from_f32(cpu.load(at, 32)? as u32);
+                    let result = binary(read_st(cpu, stack.0, 0)?, value);
+                    cpu.rule(rule_name(false));
+                    write_st(cpu, stack.0, 0, result)
+                }
+                0xd9 if reg == 0 => {
+                    let value = F80::from_f32(cpu.load(at, 32)? as u32);
+                    stack.push(cpu)?;
+                    cpu.rule("fld");
+                    write_st(cpu, stack.0, 0, value)
+                }
+                0xd9 if reg == 2 => {
+                    let value = read_st(cpu, stack.0, 0)?;
+                    cpu.rule("fst");
+                    cpu.store(at, 32, value.to_f32() as u64)
+                }
+                0xd9 if reg == 3 => {
+                    let value = read_st(cpu, stack.0, 0)?;
+                    cpu.rule("fstp");
+                    cpu.store(at, 32, value.to_f32() as u64)?;
+                    stack.pop(cpu)
+                }
+                0xd9 if reg == 5 => {
+                    let value = cpu.load(at, 16)?;
+                    cpu.rule("fldcw");
+                    cpu.register("CW", value)
+                }
+                0xd9 if reg == 7 => {
+                    let value = cpu.number("CW", 16)?;
+                    cpu.rule("fstcw");
+                    cpu.store(at, 16, value)
+                }
+                0xdc if matches!(reg, 0 | 1 | 4 | 5 | 6 | 7) => {
+                    let value = F80::from_f64(cpu.load(at, 64)?);
+                    let result = binary(read_st(cpu, stack.0, 0)?, value);
+                    cpu.rule(rule_name(false));
+                    write_st(cpu, stack.0, 0, result)
+                }
+                0xdd if reg == 0 => {
+                    let value = F80::from_f64(cpu.load(at, 64)?);
+                    stack.push(cpu)?;
+                    cpu.rule("fld");
+                    write_st(cpu, stack.0, 0, value)
+                }
+                0xdd if reg == 2 => {
+                    let value = read_st(cpu, stack.0, 0)?;
+                    cpu.rule("fst");
+                    cpu.store(at, 64, value.to_f64())
+                }
+                0xdd if reg == 3 => {
+                    let value = read_st(cpu, stack.0, 0)?;
+                    cpu.rule("fstp");
+                    cpu.store(at, 64, value.to_f64())?;
+                    stack.pop(cpu)
+                }
+                0xde if matches!(reg, 0 | 1 | 4 | 5 | 6 | 7) => {
+                    let value = F80::from_i64(cpu.load(at, 32)? as i32 as i64);
+                    let result = binary(read_st(cpu, stack.0, 0)?, value);
+                    cpu.rule(match reg {
+                        0 => "fiadd",
+                        1 => "fimul",
+                        4 => "fisub",
+                        5 => "fisubr",
+                        6 => "fidiv",
+                        _ => "fidivr",
+                    });
+                    write_st(cpu, stack.0, 0, result)
+                }
+                0xdb if reg == 0 => {
+                    let value = F80::from_i64(cpu.load(at, 32)? as i32 as i64);
+                    stack.push(cpu)?;
+                    cpu.rule("fild");
+                    write_st(cpu, stack.0, 0, value)
+                }
+                0xdb if reg == 3 => {
+                    let value = read_st(cpu, stack.0, 0)?;
+                    cpu.rule("fistp");
+                    cpu.store(at, 32, f80_to_i32(value) as u32 as u64)?;
+                    stack.pop(cpu)
+                }
+                0xdf if reg == 0 => {
+                    let value = F80::from_i64(cpu.load(at, 16)? as i16 as i64);
+                    stack.push(cpu)?;
+                    cpu.rule("fild");
+                    write_st(cpu, stack.0, 0, value)
+                }
+                0xdf if reg == 4 => {
+                    let value = read_st(cpu, stack.0, 0)?;
+                    cpu.rule("fistp");
+                    cpu.store(at, 16, f80_to_i32(value) as u64 & 0xffff)?;
+                    stack.pop(cpu)
+                }
+                0xdf if reg == 5 => {
+                    let value = F80::from_i64(cpu.load(at, 64)? as i64);
+                    stack.push(cpu)?;
+                    cpu.rule("fild");
+                    write_st(cpu, stack.0, 0, value)
+                }
+                0xdf if reg == 7 => {
+                    let value = read_st(cpu, stack.0, 0)?;
+                    cpu.rule("fistp");
+                    cpu.store(at, 64, f80_to_i64(value) as u64)?;
+                    stack.pop(cpu)
+                }
+                _ => Err(Stop::Unsupported),
+            }
+        }
+    }
+}
+
+fn f80_to_i32(value: F80) -> i32 {
+    if value.mantissa == 0 {
+        return 0;
+    }
+    if value.exp >= 31 {
+        return if value.sign { i32::MIN } else { i32::MAX };
+    }
+    // Fractions below 2^-31 truncate to zero.
+    if value.exp < -31 {
+        return 0;
+    }
+    let scaled = if value.exp >= 0 {
+        (value.mantissa as u128) >> (63 - value.exp)
+    } else {
+        (value.mantissa as u128) << (-value.exp)
+    };
+    let magnitude = scaled as i64;
+    (if value.sign { -magnitude } else { magnitude }) as i32
+}
+
+fn f80_to_i64(value: F80) -> i64 {
+    if value.mantissa == 0 {
+        return 0;
+    }
+    if value.exp >= 63 {
+        return if value.sign { i64::MIN } else { i64::MAX };
+    }
+    // Fractions below 2^-63 truncate to zero.
+    if value.exp < -63 {
+        return 0;
+    }
+    let magnitude = if value.exp >= 0 {
+        (value.mantissa as u128) >> (63 - value.exp)
+    } else {
+        (value.mantissa as u128) << (-value.exp)
+    };
+    let magnitude = magnitude as i64;
+    if value.sign { -magnitude } else { magnitude }
 }
 
 fn aam_flags(cpu: &mut Machine<'_>, low: u64) -> Outcome<()> {
