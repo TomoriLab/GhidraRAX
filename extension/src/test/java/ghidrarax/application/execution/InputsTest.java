@@ -17,6 +17,12 @@ public final class InputsTest {
         assertEquals(0x20000000000001L,Inputs.parse(arm,"X0=0x0020000000000001").getFirst().bits());
         assertEquals(Long.MIN_VALUE,Inputs.parse(arm,"SP=0x8000000000000000").getFirst().bits());
         assertEquals(0xffff_ffffL,Inputs.parse(arm,"W0=0xffffffff").getFirst().bits());
+        assertEquals("X8",Inputs.parse(arm,"X8=1").getFirst().name());
+        assertEquals("X29",Inputs.parse(arm,"X29=1").getFirst().name());
+        assertEquals("X30",Inputs.parse(arm,"W30=1").getFirst().name());
+        assertEquals("R10",Inputs.parse(amd,"R10=1").getFirst().name());
+        assertEquals("R15",Inputs.parse(amd,"R15=1").getFirst().name());
+        assertEquals("RBP",Inputs.parse(amd,"EBP=1").getFirst().name());
         assertTrue(Inputs.parse(amd,"  ").isEmpty());
         assertEquals(1,Inputs.parse(arm,"C=1").getFirst().width());
         for (String bad : List.of("RDI=-1","EDi=0x100000000","edi=1 rdi=2","RAX=bad","RSP",

@@ -133,7 +133,8 @@ public final class InstructionTest {
             var af=done.steps().getFirst().change().writes().stream()
                 .filter(c->c.name().equals("AF")).findFirst().orElseThrow();
             assertEquals("arch_undefined",af.unknown().getFirst().reason());
-            assertEquals(1,guest.effects().executions());
+            // Both steps are computed by the Rust port; no p-code execution runs.
+            assertEquals(0,guest.effects().executions());
         });
     }
 

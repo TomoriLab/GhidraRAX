@@ -53,7 +53,11 @@ public final class PcodeGuest implements InstrumentedGuest {
         Map<String,Cell> cells=new LinkedHashMap<>();
         String stack=arm ? "SP" : "RSP";
         cells.put(stack,Cell.constant(stack,64,0x70000000L));
-        for (String name : arm ? List.of("X0","X1","X2","X30") : List.of("RAX","RBX","RCX","RDI")) {
+        List<String> general=arm ? java.util.stream.IntStream.rangeClosed(0,30)
+                .mapToObj(i->"X"+i).toList()
+            : List.of("RAX","RCX","RDX","RBX","RBP","RSI","RDI",
+                "R8","R9","R10","R11","R12","R13","R14","R15");
+        for (String name : general) {
             cells.put(name,new Cell(name,0,64,0,0,List.of(new Range(0,64,"missing_input"))));
         }
         for (Cell seed : image.cells()) {
