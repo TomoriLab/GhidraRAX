@@ -78,7 +78,7 @@ pub(super) struct Machine<'a> {
     pub input: &'a Input,
     memory: Option<&'a crate::MemoryMap>,
     pub sequence: u64,
-    dependencies: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    pub(super) dependencies: std::cell::RefCell<std::collections::BTreeSet<String>>,
     pub result: Computation,
 }
 

@@ -176,7 +176,7 @@ fn unknown_input_and_partial_register_rules() {
 #[test]
 fn rejects_unknown_encodings_aliases_and_overflow() {
     assert_eq!(
-        calculate(X86, &instruction(&[0xff, 0xff], vec![]), 1),
+        calculate(X86, &instruction(&[0x0f, 0x0b], vec![]), 1),
         Err(Stop::Unsupported)
     );
     assert_eq!(

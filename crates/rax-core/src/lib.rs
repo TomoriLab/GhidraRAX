@@ -16,6 +16,7 @@ mod domain {
         mod builtins;
         pub mod contracts;
         pub mod cpu;
+        mod decode;
         pub mod foreign;
         pub mod qemu;
         mod unicorn;

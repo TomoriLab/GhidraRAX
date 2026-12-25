@@ -153,12 +153,7 @@ fn rejects_missing_operands_and_unregistered_forms_before_execution() {
         input.reads[0].version = u64::MAX;
         assert_eq!(calculate(X86_64, &input, 1), Err(Stop::SemanticMismatch));
     }
-    for code in [
-        &[0x48, 0x83, 0xc0][..],
-        &[0x83, 0xf8, 0xff],
-        &[0x01, 0xca],
-        &[0x01, 0xc8, 0x90],
-    ] {
+    for code in [&[0x0f, 0x0b][..], &[0xf1], &[0x01, 0xc8, 0x90]] {
         assert_eq!(
             calculate(X86_64, &data(code, 1, 2), 1),
             Err(Stop::Unsupported)
