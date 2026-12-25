@@ -1491,6 +1491,58 @@ fn read_vector_rm_n(cpu: &mut Machine<'_>, decoded: &Decoded, lanes: usize) -> O
     }
 }
 
+/// Store `values` into the r/m operand, skipping lanes the k-mask
+/// (aaa) clears. Register destinations write the vector lanes; memory
+/// destinations store one 64-bit word per lane.
+fn store_vector_rm_n(
+    cpu: &mut Machine<'_>,
+    decoded: &Decoded,
+    lanes: usize,
+    values: &[u64],
+) -> Outcome<()> {
+    let evex = decoded.evex.unwrap();
+    let mask = if evex.aaa == 0 {
+        None
+    } else {
+        Some(cpu.number(&format!("K{}", evex.aaa), 8)?)
+    };
+    match decoded.rm {
+        Rm::Register(index) => {
+            for (lane, value) in values.iter().enumerate() {
+                if mask.is_some_and(|mask| mask >> lane & 1 == 0) {
+                    continue;
+                }
+                cpu.register(&lane_name_n(index, lanes, lane), *value)?;
+                if lanes == 2 {
+                    cpu.register(&format!("YMM{index}.{lane}"), *value)?;
+                } else if lanes == 4 {
+                    cpu.register(
+                        &xmm_name(index, if lane == 0 { "LO" } else { "HI" }),
+                        *value,
+                    )?;
+                }
+            }
+            Ok(())
+        }
+        Rm::Memory {
+            base,
+            index,
+            scale,
+            disp,
+            rip_relative,
+        } => {
+            let at = address(cpu, decoded, base, index, scale, disp, rip_relative)?;
+            for (lane, value) in values.iter().enumerate() {
+                if mask.is_some_and(|mask| mask >> lane & 1 == 0) {
+                    continue;
+                }
+                cpu.store(at.wrapping_add((lane as u64) * 8), 64, *value)?;
+            }
+            Ok(())
+        }
+    }
+}
+
 /// Apply a k-mask (aaa) to a lane vector: masked-in lanes keep their
 /// computed value, masked-out lanes are zeroed or preserved.
 fn apply_mask(
@@ -1537,6 +1589,18 @@ fn dispatch_evex(cpu: &mut Machine<'_>, decoded: &Decoded) -> Outcome<()> {
             let values = read_vector_rm_n(cpu, decoded, lanes)?;
             cpu.rule("vmovdqu64");
             apply_mask(cpu, decoded, dst, lanes, &values)
+        }
+        0x7f | 0x11 | 0x29 => {
+            // Stores: the reg vector is the source, the r/m operand is
+            // the destination. 0x11/0x29 are the 32-bit lane forms and
+            // 0x7f the 64-bit lane form; the lane count follows ll.
+            let values = read_vector_n(cpu, dst, lanes)?;
+            cpu.rule(match second {
+                0x7f => "vmovdqu64",
+                0x11 => "vmovups",
+                _ => "vmovaps",
+            });
+            store_vector_rm_n(cpu, decoded, lanes, &values)
         }
         0xd4 => {
             let a = read_vector_n(cpu, evex.vvvv, lanes)?;

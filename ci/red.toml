@@ -114,6 +114,16 @@ mode = "series"
 "sse_compare.comi_flag_write_error_paths" = "sse-compare"
 "sse_compare.final_compare_conversion_paths" = "sse-reject"
 "sse_compare.predicate_unordered_and_negative_range_paths" = "sse-reject"
+"avx512_store.vmovdqu64_store_writes_memory" = "avx512-store"
+"avx512_store.vmovdqu64_store_register_form" = "avx512-store"
+"avx512_store.vmovdqu64_store_masked_skips_unmasked_lanes" = "avx512-store"
+"avx512_store.vmovups_store_writes_memory" = "avx512-store"
+"avx512_store.vmovaps_store_writes_memory" = "avx512-store"
+"avx512_store.vmovdqu64_store_zmm_writes_eight_lanes" = "avx512-store"
+"avx512_store.unsupported_evex_store_form_is_rejected" = "avx512-store"
+"avx512_store.evex_store_error_paths" = "avx512-store"
+"avx512_store.evex_store_alias_write_error_paths" = "avx512-store"
+"avx512_store.evex_store_hi_alias_write_error" = "avx512-store"
 "engine_coverage.adc_and_sbb_cover_carry_paths" = "engine-coverage"
 "engine_coverage.inc_and_dec_preserve_carry" = "engine-coverage"
 "engine_coverage.immediate_sizes_follow_prefixes_and_rex" = "engine-coverage"
@@ -285,3 +295,9 @@ stage = "8"
 marker = "crates/rax-core/tests/sse_compare.rs"
 modules = ["rax-core"]
 suites = ["sse_compare"]
+
+[[steps]]
+stage = "8"
+marker = "crates/rax-core/tests/avx512_store.rs"
+modules = ["rax-core"]
+suites = ["avx512_store"]
