@@ -285,6 +285,7 @@ required_tests = [
     "crates/rax-core/tests/amx.rs",
     "crates/rax-core/tests/avx10.rs",
     "crates/rax-core/tests/sse_shuffle.rs",
+    "crates/rax-core/tests/sse_compare.rs",
     "crates/rax-core/tests/values.rs",
     "crates/rax-protocol/tests/transport.rs",
     "crates/rax-ui/tests/inspector.rs",
@@ -364,7 +365,7 @@ required_tests = [
 "ci/analysis.toml" = "8807640afd2ef5e9b9ed7d5b33d6394ccbb337adeea604291a3ed0252c9cc666"
 "ci/architecture.toml" = "8d299a1a8ebea8811419070162dca1267832e6eeb999c3b162a7d69fd5c4f04a"
 "ci/cargo-notices.toml" = "f573fde6597e32021fabd88b66125619da42d30dcbb99c447388b7830a7a3030"
-"ci/red.toml" = "1ae57c995b81f0b4579c0924fd9464026333d87880f8e0964e026d36c0dd82ab"
+"ci/red.toml" = "e7cc90f17e96f3e85293bdb3025f3244df931b659efb3aa833b892d831de0c0a"
 "ci/third-party.toml" = "b49992e7af8c921dd7e3e03fdecf4c876af62532068a7bfe8984c8f778fc1b01"
 "ci/toolchains.toml" = "f34783756fcf778463fdca9e92e3f71ae8955a441ac589fb7ed587d8d8ac2306"
 "crates/rax-core/src/domain/instruction/qemu.rs" = "27f9ed07eb644cd809d6d5948b960252095010fa53453e22a2f02d7512c40ed0"
@@ -539,6 +540,7 @@ avx512 = "rax-core"
 amx = "rax-core"
 avx10 = "rax-core"
 sse_shuffle = "rax-core"
+sse_compare = "rax-core"
 values = "rax-core"
 transport = "rax-protocol"
 inspector = "rax-ui"
@@ -808,6 +810,39 @@ sse_shuffle = [
     "shuffle_final_second_regions",
     "shuffle_lo_read_error_paths",
     "psrlw_imm8_count_at_least_size_zeroes",
+]
+sse_compare = [
+    "cmpps_lt_writes_all_ones",
+    "cmpps_eq_writes_mask",
+    "cmpsd_lt_scalar",
+    "cmpss_gt_scalar",
+    "cmppd_le_packed",
+    "comiss_sets_flags",
+    "comisd_sets_flags_equal",
+    "cvttss2si_truncates",
+    "cvttsd2si_truncates",
+    "cvtsi2ss_converts",
+    "cvtsi2sd_converts_64",
+    "cvtdq2pd_converts",
+    "cvtpd2dq_converts",
+    "cvtps2pd_converts",
+    "cvtpd2ps_converts",
+    "cvtdq2ps_converts",
+    "cvtps2dq_converts",
+    "movd_loads_dword",
+    "movq_loads_qword",
+    "movd_stores_dword",
+    "movq_stores_qword",
+    "pmovsxbd_sign_extends_bytes",
+    "pmovzxbw_zero_extends_bytes",
+    "unsupported_compare_form_is_rejected",
+    "compare_and_convert_error_paths",
+    "mov_and_pmov_error_paths",
+    "compare_predicates_and_nan_paths",
+    "conversion_nan_and_range_paths",
+    "comi_flag_write_error_paths",
+    "final_compare_conversion_paths",
+    "predicate_unordered_and_negative_range_paths",
 ]
 arithmetic = [
     "requires_unicorn_sub_and_real_auxiliary_borrow",

@@ -12,14 +12,6 @@ fn lane(name: &str, value: u64) -> Cell {
     }
 }
 
-fn reg(name: &str, value: u64) -> Cell {
-    Cell {
-        name: name.into(),
-        version: 7,
-        value: MaskedValue::constant(64, value).unwrap(),
-    }
-}
-
 fn run(bytes: &[u8], reads: Vec<Cell>) -> rax_core::Computation {
     calculate(
         X86,

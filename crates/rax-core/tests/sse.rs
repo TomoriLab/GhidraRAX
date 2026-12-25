@@ -385,7 +385,7 @@ fn sse_error_paths() {
         ),
         Err(Stop::MissingInput)
     );
-    // CVT without a prefix is unsupported.
+    // CVTPS2PD with unseeded source fails the read.
     assert_eq!(
         calculate(
             X86,
@@ -396,7 +396,7 @@ fn sse_error_paths() {
             },
             5
         ),
-        Err(Stop::Unsupported)
+        Err(Stop::MissingInput)
     );
     // PXOR with unseeded destination HI fails the read.
     assert_eq!(

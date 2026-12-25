@@ -1932,9 +1932,20 @@ fn dispatch_two(cpu: &mut Machine<'_>, decoded: &Decoded, second: u8, width: u8)
             decoded.rep == 1,
         ),
         0x5a => {
-            // CVTSS2SD (F3) / CVTSD2SS (F2).
+            // CVTSS2SD (F3) / CVTSD2SS (F2) / CVTPD2PS (66) / CVTPS2PD.
             let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
-            if decoded.rep == 2 {
+            if decoded.operand_16 {
+                // CVTPD2PS: two doubles become two singles, upper lane zeroed.
+                let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+                cpu.rule("cvtpd2ps");
+                write_xmm_lo(
+                    cpu,
+                    dst,
+                    (f64::from_bits(lo) as f32).to_bits() as u64
+                        | (((f64::from_bits(hi) as f32).to_bits() as u64) << 32),
+                )?;
+                write_xmm_hi(cpu, dst, 0)
+            } else if decoded.rep == 2 {
                 let value = read_scalar_rm(cpu, decoded, 32)?;
                 cpu.rule("cvtss2sd");
                 write_xmm_lo(cpu, dst, f64::from(f32::from_bits(value as u32)).to_bits())
@@ -1948,7 +1959,15 @@ fn dispatch_two(cpu: &mut Machine<'_>, decoded: &Decoded, second: u8, width: u8)
                         | (read_xmm_lo(cpu, dst)? & 0xffff_ffff_0000_0000),
                 )
             } else {
-                Err(Stop::Unsupported)
+                // CVTPS2PD: two singles in the low lane become two doubles.
+                let (lo, _hi) = read_xmm_rm(cpu, decoded)?;
+                cpu.rule("cvtps2pd");
+                write_xmm_lo(cpu, dst, (f32::from_bits(lo as u32) as f64).to_bits())?;
+                write_xmm_hi(
+                    cpu,
+                    dst,
+                    (f32::from_bits((lo >> 32) as u32) as f64).to_bits(),
+                )
             }
         }
         0xef => {
@@ -2034,7 +2053,7 @@ fn dispatch_two(cpu: &mut Machine<'_>, decoded: &Decoded, second: u8, width: u8)
             let per = 64 / size;
             let half = per / 2;
             let mut out = [0u64; 2];
-            for lane in 0..2 {
+            for (lane, slot) in out.iter_mut().enumerate() {
                 // Low variants interleave each 64-bit lane's low half;
                 // high variants interleave the high half of the whole
                 // 128-bit operand (both output lanes come from dhi/shi).
@@ -2051,7 +2070,7 @@ fn dispatch_two(cpu: &mut Machine<'_>, decoded: &Decoded, second: u8, width: u8)
                     value |= ((d >> (di * size)) & ((1u64 << size) - 1)) << (i * 2 * size);
                     value |= ((s >> (di * size)) & ((1u64 << size) - 1)) << ((i * 2 + 1) * size);
                 }
-                out[lane] = value;
+                *slot = value;
             }
             write_xmm_lo(cpu, dst, out[0])?;
             write_xmm_hi(cpu, dst, out[1])
@@ -2121,7 +2140,7 @@ fn dispatch_two(cpu: &mut Machine<'_>, decoded: &Decoded, second: u8, width: u8)
             write_xmm_lo(cpu, dst, shift(lo))?;
             write_xmm_hi(cpu, dst, shift(hi))
         }
-        0x71 | 0x72 | 0x73 => {
+        0x71..=0x73 => {
             // Shift by imm8: reg field selects the sub-operation, rm is
             // the register.
             let Rm::Register(dst) = decoded.rm else {
@@ -2147,14 +2166,14 @@ fn dispatch_two(cpu: &mut Machine<'_>, decoded: &Decoded, second: u8, width: u8)
                 // Byte-level shift across the whole 128-bit register.
                 let bytes = [lo.to_le_bytes(), hi.to_le_bytes()].concat();
                 let mut out = [0u8; 16];
-                for i in 0..16usize {
+                for (i, slot) in out.iter_mut().enumerate() {
                     let src = if left {
                         i.checked_sub(count as usize)
                     } else {
                         i.checked_add(count as usize)
                     };
                     if let Some(index) = src.filter(|index| *index < 16) {
-                        out[i] = bytes[index];
+                        *slot = bytes[index];
                     }
                 }
                 write_xmm_lo(cpu, dst, u64::from_le_bytes(out[..8].try_into().unwrap()))?;
@@ -2338,8 +2357,376 @@ fn dispatch_two(cpu: &mut Machine<'_>, decoded: &Decoded, second: u8, width: u8)
             write_xmm_lo(cpu, dst, sum(read_xmm_lo(cpu, dst)?, lo))?;
             write_xmm_hi(cpu, dst, sum(read_xmm_hi(cpu, dst)?, hi))
         }
+        0x5b => {
+            // CVTDQ2PS / CVTPS2DQ: packed dword and single conversions.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            if decoded.operand_16 {
+                // CVTPS2DQ: four singles become four dwords (truncated).
+                let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+                cpu.rule("cvtps2dq");
+                write_xmm_lo(
+                    cpu,
+                    dst,
+                    trunc_to_int(f32::from_bits(lo as u32) as f64, false) & 0xffff_ffff
+                        | ((trunc_to_int(f32::from_bits((lo >> 32) as u32) as f64, false)
+                            & 0xffff_ffff)
+                            << 32),
+                )?;
+                write_xmm_hi(
+                    cpu,
+                    dst,
+                    trunc_to_int(f32::from_bits(hi as u32) as f64, false) & 0xffff_ffff
+                        | ((trunc_to_int(f32::from_bits((hi >> 32) as u32) as f64, false)
+                            & 0xffff_ffff)
+                            << 32),
+                )
+            } else {
+                // CVTDQ2PS: four dwords become four singles.
+                let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+                cpu.rule("cvtdq2ps");
+                write_xmm_lo(
+                    cpu,
+                    dst,
+                    (lo as i32 as f32).to_bits() as u64
+                        | (((lo >> 32) as u32 as i32 as f32).to_bits() as u64) << 32,
+                )?;
+                write_xmm_hi(
+                    cpu,
+                    dst,
+                    (hi as i32 as f32).to_bits() as u64
+                        | (((hi >> 32) as u32 as i32 as f32).to_bits() as u64) << 32,
+                )
+            }
+        }
+        0xc2 => {
+            // CMPPS/CMPSS/CMPSD/CMPPD: predicate comparison, all-ones masks.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let pred = (decoded.imm & 7) as u8;
+            if decoded.operand_16 {
+                // CMPPD: packed doubles.
+                let (dlo, dhi) = (read_xmm_lo(cpu, dst)?, read_xmm_hi(cpu, dst)?);
+                let (slo, shi) = read_xmm_rm(cpu, decoded)?;
+                cpu.rule("cmppd");
+                write_xmm_lo(cpu, dst, cmp_mask_f64(dlo, slo, pred))?;
+                write_xmm_hi(cpu, dst, cmp_mask_f64(dhi, shi, pred))
+            } else if decoded.rep == 1 {
+                // CMPSD: scalar double.
+                let lhs = read_xmm_lo(cpu, dst)?;
+                let rhs = read_scalar_rm(cpu, decoded, 64)?;
+                cpu.rule("cmpsd");
+                write_xmm_lo(cpu, dst, cmp_mask_f64(lhs, rhs, pred))
+            } else if decoded.rep == 2 {
+                // CMPSS: scalar single, upper 32 bits of the low lane preserved.
+                let lhs = read_xmm_lo(cpu, dst)?;
+                let rhs = read_scalar_rm(cpu, decoded, 32)?;
+                cpu.rule("cmpss");
+                write_xmm_lo(
+                    cpu,
+                    dst,
+                    (lhs & 0xffff_ffff_0000_0000)
+                        | cmp_mask_f32(lhs as u32, rhs as u32, pred) as u64,
+                )
+            } else {
+                // CMPPS: packed singles.
+                let (dlo, dhi) = (read_xmm_lo(cpu, dst)?, read_xmm_hi(cpu, dst)?);
+                let (slo, shi) = read_xmm_rm(cpu, decoded)?;
+                cpu.rule("cmpps");
+                write_xmm_lo(cpu, dst, cmp_mask_f32_pair(dlo, slo, pred))?;
+                write_xmm_hi(cpu, dst, cmp_mask_f32_pair(dhi, shi, pred))
+            }
+        }
+        0x2f => {
+            // COMISS/COMISD: scalar compare setting ZF, PF and CF.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            if decoded.operand_16 {
+                let lhs = read_xmm_lo(cpu, dst)?;
+                let rhs = read_scalar_rm(cpu, decoded, 64)?;
+                cpu.rule("comisd");
+                comi_flags(cpu, f64::from_bits(lhs), f64::from_bits(rhs))
+            } else {
+                let lhs = read_xmm_lo(cpu, dst)?;
+                let rhs = read_scalar_rm(cpu, decoded, 32)?;
+                cpu.rule("comiss");
+                comi_flags(
+                    cpu,
+                    f32::from_bits(lhs as u32) as f64,
+                    f32::from_bits(rhs as u32) as f64,
+                )
+            }
+        }
+        0x2c => {
+            // CVTTSS2SI (F3) / CVTTSD2SI (F2): truncate a scalar to a GP register.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let wide = decoded.rex & 8 != 0;
+            if decoded.rep == 2 {
+                let value = read_scalar_rm(cpu, decoded, 32)?;
+                cpu.rule("cvttss2si");
+                write_reg(
+                    cpu,
+                    dst,
+                    if wide { 64 } else { 32 },
+                    trunc_to_int(f32::from_bits(value as u32) as f64, wide),
+                    decoded.rex,
+                )
+            } else if decoded.rep == 1 {
+                let value = read_scalar_rm(cpu, decoded, 64)?;
+                cpu.rule("cvttsd2si");
+                write_reg(
+                    cpu,
+                    dst,
+                    if wide { 64 } else { 32 },
+                    trunc_to_int(f64::from_bits(value), wide),
+                    decoded.rex,
+                )
+            } else {
+                Err(Stop::Unsupported)
+            }
+        }
+        0x2a => {
+            // CVTSI2SS (F3) / CVTSI2SD (F2): convert a GP register to a scalar.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let wide = decoded.rex & 8 != 0;
+            if decoded.rep == 2 {
+                let value = read_rm(cpu, decoded, if wide { 64 } else { 32 })?;
+                cpu.rule("cvtsi2ss");
+                let converted = if wide {
+                    value as i64 as f32
+                } else {
+                    value as i32 as f32
+                };
+                write_xmm_lo(
+                    cpu,
+                    dst,
+                    (converted.to_bits() as u64) | (read_xmm_lo(cpu, dst)? & 0xffff_ffff_0000_0000),
+                )
+            } else if decoded.rep == 1 {
+                let value = read_rm(cpu, decoded, if wide { 64 } else { 32 })?;
+                cpu.rule("cvtsi2sd");
+                let converted = if wide {
+                    value as i64 as f64
+                } else {
+                    value as i32 as f64
+                };
+                write_xmm_lo(cpu, dst, converted.to_bits())
+            } else {
+                Err(Stop::Unsupported)
+            }
+        }
+        0xe6 => {
+            // CVTDQ2PD (F3) / CVTPD2DQ (F2): dword and double conversions.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            if decoded.rep == 2 {
+                // CVTDQ2PD: two dwords in the low lane become two doubles.
+                let (lo, _hi) = read_xmm_rm(cpu, decoded)?;
+                cpu.rule("cvtdq2pd");
+                write_xmm_lo(cpu, dst, (lo as i32 as f64).to_bits())?;
+                write_xmm_hi(cpu, dst, ((lo >> 32) as u32 as i32 as f64).to_bits())
+            } else if decoded.rep == 1 {
+                // CVTPD2DQ: two doubles become two dwords, upper lane zeroed.
+                let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+                cpu.rule("cvtpd2dq");
+                write_xmm_lo(
+                    cpu,
+                    dst,
+                    trunc_to_int(f64::from_bits(lo), false) & 0xffff_ffff
+                        | ((trunc_to_int(f64::from_bits(hi), false) & 0xffff_ffff) << 32),
+                )?;
+                write_xmm_hi(cpu, dst, 0)
+            } else {
+                Err(Stop::Unsupported)
+            }
+        }
+        0x6e => {
+            // MOVD (66) / MOVQ (66 + REX.W): GP register into the low lane.
+            if !decoded.operand_16 {
+                return Err(Stop::Unsupported);
+            }
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let wide = decoded.rex & 8 != 0;
+            let value = read_rm(cpu, decoded, if wide { 64 } else { 32 })?;
+            cpu.rule(if wide { "movq" } else { "movd" });
+            write_xmm_lo(cpu, dst, value)?;
+            write_xmm_hi(cpu, dst, 0)
+        }
+        0x7e => {
+            // MOVD (66) / MOVQ (66 + REX.W) / MOVQ (F3): low lane into a GP register.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            if decoded.rep == 2 {
+                // F3 0F 7E: MOVQ loads a qword from memory into the low lane.
+                let (lo, _hi) = read_xmm_rm(cpu, decoded)?;
+                cpu.rule("movq");
+                write_xmm_lo(cpu, dst, lo)?;
+                write_xmm_hi(cpu, dst, 0)
+            } else if decoded.operand_16 {
+                // The rm operand is the GP destination, reg is the XMM source.
+                let wide = decoded.rex & 8 != 0;
+                let value = read_xmm_lo(cpu, dst)?;
+                cpu.rule(if wide { "movq" } else { "movd" });
+                write_rm(cpu, decoded, if wide { 64 } else { 32 }, value)
+            } else {
+                Err(Stop::Unsupported)
+            }
+        }
+        0x38 => match decoded.opcode3 {
+            // PMOVSXBW/PMOVSXBD/PMOVSXWD/PMOVSXBQ and the PMOVZX* family.
+            Some(third)
+                if matches!(third, 0x20 | 0x21 | 0x23 | 0x24 | 0x30 | 0x31 | 0x32 | 0x33) =>
+            {
+                pmov_extend(cpu, decoded, third)
+            }
+            _ => Err(Stop::Unsupported),
+        },
         _ => Err(Stop::Unsupported),
     }
+}
+
+/// Ordered predicate evaluation: unordered inputs make the ordered
+/// predicates false and the unordered predicates true.
+fn cmp_predicate(a: f64, b: f64, pred: u8) -> bool {
+    let unordered = a.is_nan() || b.is_nan();
+    match pred {
+        0 => !unordered && a == b,
+        1 => !unordered && a < b,
+        2 => !unordered && a > b,
+        3 => !unordered && a <= b,
+        4 => !unordered && a >= b,
+        5 => unordered || a != b,
+        6 => unordered || a >= b,
+        _ => unordered || a <= b,
+    }
+}
+
+fn cmp_mask_f64(a: u64, b: u64, pred: u8) -> u64 {
+    if cmp_predicate(f64::from_bits(a), f64::from_bits(b), pred) {
+        0xffff_ffff_ffff_ffff
+    } else {
+        0
+    }
+}
+
+fn cmp_mask_f32(a: u32, b: u32, pred: u8) -> u32 {
+    if cmp_predicate(f32::from_bits(a) as f64, f32::from_bits(b) as f64, pred) {
+        0xffff_ffff
+    } else {
+        0
+    }
+}
+
+fn cmp_mask_f32_pair(a: u64, b: u64, pred: u8) -> u64 {
+    cmp_mask_f32(a as u32, b as u32, pred) as u64
+        | ((cmp_mask_f32((a >> 32) as u32, (b >> 32) as u32, pred) as u64) << 32)
+}
+
+fn comi_flags(cpu: &mut Machine<'_>, a: f64, b: f64) -> Outcome<()> {
+    // COMISS/COMISD always clear OF alongside ZF, PF and CF.
+    flag(cpu, "OF", false)?;
+    if a.is_nan() || b.is_nan() {
+        flag(cpu, "ZF", true)?;
+        flag(cpu, "PF", true)?;
+        flag(cpu, "CF", true)
+    } else if a == b {
+        flag(cpu, "ZF", true)?;
+        flag(cpu, "PF", false)?;
+        flag(cpu, "CF", false)
+    } else if a < b {
+        flag(cpu, "ZF", false)?;
+        flag(cpu, "PF", false)?;
+        flag(cpu, "CF", true)
+    } else {
+        flag(cpu, "ZF", false)?;
+        flag(cpu, "PF", false)?;
+        flag(cpu, "CF", false)
+    }
+}
+
+/// Truncate a float to an integer the way x86 conversion does: NaN and
+/// out-of-range values produce the indefinite value, not saturation.
+fn trunc_to_int(value: f64, wide: bool) -> u64 {
+    if value.is_nan() {
+        return if wide {
+            0x8000_0000_0000_0000
+        } else {
+            0x8000_0000
+        };
+    }
+    if wide {
+        if value >= 9_223_372_036_854_775_808.0 || value < -9_223_372_036_854_775_808.0 {
+            return 0x8000_0000_0000_0000;
+        }
+        value as i64 as u64
+    } else {
+        if value >= 2_147_483_648.0 || value < -2_147_483_648.0 {
+            return 0x8000_0000;
+        }
+        value as i32 as u64 & 0xffff_ffff
+    }
+}
+
+/// Read `count` bytes of the r/m operand into a little-endian value.
+/// All PMOVSX*/PMOVZX* sources fit in the low lane, so `count` is at most 8.
+fn read_rm_bytes(cpu: &mut Machine<'_>, decoded: &Decoded, count: u8) -> Outcome<u64> {
+    match decoded.rm {
+        Rm::Register(index) => {
+            let index = index | u8::from(decoded.rex & 1 != 0) << 3;
+            read_xmm_lo(cpu, index)
+        }
+        Rm::Memory {
+            base,
+            index,
+            scale,
+            disp,
+            rip_relative,
+        } => {
+            let at = address(cpu, decoded, base, index, scale, disp, rip_relative)?;
+            cpu.load(at, count * 8)
+        }
+    }
+}
+
+/// PMOVSX*/PMOVZX* (0F 38 20-24, 30-33): widen the source elements into
+/// the destination lanes, sign-extended for the 2x family.
+fn pmov_extend(cpu: &mut Machine<'_>, decoded: &Decoded, third: u8) -> Outcome<()> {
+    let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+    let (src_bits, signed) = if third == 0x23 || third == 0x33 {
+        (16, third < 0x30)
+    } else {
+        (8, third < 0x30)
+    };
+    let (dst_bits, count) = match third {
+        0x20 | 0x30 => (16, 8),
+        0x21 | 0x31 | 0x23 | 0x33 => (32, 4),
+        _ => (64, 2),
+    };
+    let source = read_rm_bytes(cpu, decoded, (src_bits / 8 * count) as u8)?;
+    cpu.rule(match third {
+        0x20 => "pmovsxbw",
+        0x21 => "pmovsxbd",
+        0x23 => "pmovsxwd",
+        0x24 => "pmovsxwq",
+        0x30 => "pmovzxbw",
+        0x31 => "pmovzxbd",
+        0x33 => "pmovzxwd",
+        _ => "pmovzxbq",
+    });
+    let mut lanes = [0u64; 2];
+    for i in 0..count {
+        let shift = i * src_bits;
+        let raw = (source >> shift) & ((1u64 << src_bits) - 1);
+        let widened = if signed && (raw >> (src_bits - 1)) & 1 == 1 {
+            raw | (!0u64 << src_bits)
+        } else {
+            raw
+        };
+        let mask = if dst_bits == 64 {
+            !0u64
+        } else {
+            (1u64 << dst_bits) - 1
+        };
+        let lane = i * dst_bits / 64;
+        lanes[lane] |= (widened & mask) << ((i * dst_bits) % 64);
+    }
+    write_xmm_lo(cpu, dst, lanes[0])?;
+    write_xmm_hi(cpu, dst, lanes[1])
 }
 
 fn sign_extend(cpu: &mut Machine<'_>, decoded: &Decoded, width: u8) -> Outcome<()> {

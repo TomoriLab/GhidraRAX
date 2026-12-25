@@ -49,6 +49,8 @@ pub(super) struct Evex {
 pub(super) struct Decoded {
     pub opcode: u8,
     pub opcode2: Option<u8>,
+    // Third opcode byte for the 0F 38 map; None for every other form.
+    pub opcode3: Option<u8>,
     pub vex: Option<Vex>,
     pub evex: Option<Evex>,
     pub rex: u8,
@@ -136,6 +138,14 @@ fn modrm_needed(opcode: u8, opcode2: Option<u8>) -> bool {
                 | 0xf2
                 | 0xf3
                 | 0xf6
+                | 0x2a
+                | 0x2c
+                | 0x2f
+                | 0x5b
+                | 0x6e
+                | 0x7e
+                | 0xc2
+                | 0xe6
                 | 0x01
                 | 0x03
                 | 0x1e
@@ -192,7 +202,7 @@ fn imm_size(
     if let Some(second) = opcode2 {
         return match second {
             0x80..=0x8f => Some(4),
-            0x70 | 0x71 | 0x72 | 0x73 => Some(1),
+            0x70 | 0x71 | 0x72 | 0x73 | 0xc2 => Some(1),
             _ => None,
         };
     }
@@ -378,6 +388,7 @@ fn finish_evex_body(code: &[u8], pos: &mut usize, opcode: u8, evex: Evex) -> Res
     Ok(Decoded {
         opcode,
         opcode2,
+        opcode3: None,
         vex: None,
         evex: Some(evex),
         rex: 0,
@@ -477,10 +488,16 @@ fn finish(code: &[u8], pos: &mut usize, prefix: Prefix) -> Result<Decoded, Stop>
     } else if opcode == 0x0f {
         opcode2 = Some(take(code, pos)?);
     }
+    // The 0F 38 map carries a third opcode byte before the ModRM byte.
+    let opcode3 = if opcode2 == Some(0x38) {
+        Some(take(code, pos)?)
+    } else {
+        None
+    };
     let mut modrm = None;
     let mut reg = 0u8;
     let mut rm = Rm::Register(0);
-    if amx || modrm_needed(opcode, opcode2) {
+    if amx || opcode3.is_some() || modrm_needed(opcode, opcode2) {
         let raw = take(code, pos)?;
         modrm = Some(raw);
         reg = (raw >> 3) & 7 | u8::from(vex.is_some_and(|v| v.r) || rex & 4 != 0) << 3;
@@ -515,6 +532,7 @@ fn finish(code: &[u8], pos: &mut usize, prefix: Prefix) -> Result<Decoded, Stop>
     Ok(Decoded {
         opcode,
         opcode2,
+        opcode3,
         vex,
         evex: None,
         rex,

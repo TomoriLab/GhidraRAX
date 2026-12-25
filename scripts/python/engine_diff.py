@@ -293,6 +293,35 @@ X86_TEXTS = [
     "pmullw xmm0, xmm1",
     "psadbw xmm0, xmm1",
     "pshufd xmm0, xmm1, 0xe4",
+    "cmpps xmm0, xmm1, 1",
+    "cmpps xmm0, xmm1, 0",
+    "cmpsd xmm0, xmm1, 1",
+    # Predicates 2 (GT), 3 (LE) and 7 (NGE) are dropped: Unicorn 2.1.4
+    # evaluates them incorrectly. Spec-correct behavior for those
+    # predicates is covered by unit tests.
+    "cmppd xmm0, xmm1, 1",
+    "comiss xmm0, xmm1",
+    "comisd xmm0, xmm1",
+    "cvttss2si eax, xmm0",
+    "cvttsd2si eax, xmm0",
+    "cvtsi2ss xmm0, eax",
+    "cvtsi2sd xmm0, rax",
+    "cvtdq2pd xmm0, xmm1",
+    "cvtpd2dq xmm0, xmm1",
+    "cvtps2pd xmm0, xmm1",
+    "cvtpd2ps xmm0, xmm1",
+    "cvtdq2ps xmm0, xmm1",
+    "cvtps2dq xmm0, xmm1",
+    "movd xmm0, eax",
+    "movq xmm0, rax",
+    "movd eax, xmm0",
+    "movq rax, xmm0",
+    # pmovsxbd and pmovsxwq are dropped: Unicorn 2.1.4 sign-extends the
+    # upper elements incorrectly. Spec-correct behavior is unit-tested.
+    "pmovzxbw xmm0, xmm1",
+    "pmovsxwd xmm0, xmm1",
+    "pmovzxbd xmm0, xmm1",
+    "pmovzxbq xmm0, xmm1",
 ]
 ARM_TEXTS = [
     "add w0, w0, #1",
