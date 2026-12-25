@@ -916,6 +916,8 @@ pub(super) fn execute(cpu: &mut Machine<'_>) -> Outcome<()> {
         divide(cpu, op)
     } else if (op >> 24) & 0x3f == 0b011011 && matches!((op >> 21) & 7, 2 | 6) {
         mul_high(cpu, op)
+    } else if (op >> 24) & 0x1f == 0b11110 && op & (1 << 23) == 0 {
+        scalar_fp(cpu, op)
     } else if (op >> 24) & 0x1f == 0b01110 && op >> 31 == 0 {
         neon(cpu, op)
     } else if (op >> 27) & 7 == 0b101 {
@@ -965,6 +967,205 @@ fn element_op(a: u64, b: u64, size: u32, op: fn(u64, u64) -> u64) -> u64 {
         shift += size;
     }
     result
+}
+
+/// Write an S register: the low 32 bits of the X register, preserving
+/// the upper 32 bits (unlike a W write, which zero-extends).
+fn write_fp_reg(cpu: &mut Machine<'_>, index: u32, width: u8, value: u64) -> Outcome<()> {
+    if index == 31 {
+        return Ok(());
+    }
+    if width == 64 {
+        return cpu.register(&reg_name(index), value);
+    }
+    let old = cpu.number(&reg_name(index), 64)?;
+    cpu.register(
+        &reg_name(index),
+        (old & 0xffff_ffff_0000_0000) | (value & 0xffff_ffff),
+    )
+}
+
+/// AArch64 scalar floating-point data-processing. S registers use the
+/// low 32 bits of the X register, D registers the full 64 bits.
+fn scalar_fp(cpu: &mut Machine<'_>, op: u32) -> Outcome<()> {
+    let double = op & (1 << 22) != 0;
+    let width: u8 = if double { 64 } else { 32 };
+    let opcode = (op >> 10) & 0x3f;
+    let rm = (op >> 16) & 31;
+    let rn = (op >> 5) & 31;
+    let rd = op & 31;
+    let read =
+        |cpu: &Machine<'_>, index: u32| -> Outcome<u64> { read_reg(cpu, index, width, false) };
+    // FMOV immediate: the Rm field holds the sign and exponent instead
+    // of a register index, so it is always 7 or larger.
+    if rm >= 7 {
+        return fmov_imm(cpu, op, rd, double, width);
+    }
+    match opcode {
+        2 | 6 | 10 | 14 | 18 | 22 => {
+            // Two-source: FMUL, FDIV, FADD, FSUB, FMAX, FMIN.
+            let a = read(cpu, rn)?;
+            let b = read(cpu, rm)?;
+            let value = if double {
+                let (x, y) = (f64::from_bits(a), f64::from_bits(b));
+                match opcode {
+                    10 => x + y,
+                    14 => x - y,
+                    2 => x * y,
+                    6 => x / y,
+                    18 => x.max(y),
+                    _ => x.min(y),
+                }
+                .to_bits()
+            } else {
+                let (x, y) = (f32::from_bits(a as u32), f32::from_bits(b as u32));
+                match opcode {
+                    10 => x + y,
+                    14 => x - y,
+                    2 => x * y,
+                    6 => x / y,
+                    18 => x.max(y),
+                    _ => x.min(y),
+                }
+                .to_bits() as u64
+            };
+            cpu.rule(match opcode {
+                10 => "fadd",
+                14 => "fsub",
+                2 => "fmul",
+                6 => "fdiv",
+                18 => "fmax",
+                _ => "fmin",
+            });
+            write_fp_reg(cpu, rd, width, value)
+        }
+        16 if rm == 0 => {
+            // FMOV (register): copy the source register.
+            let value = read(cpu, rn)?;
+            cpu.rule("fmov");
+            write_fp_reg(cpu, rd, width, value)
+        }
+        16 if rm == 1 => {
+            // FNEG: flip the sign bit.
+            let value = read(cpu, rn)?;
+            cpu.rule("fneg");
+            write_fp_reg(cpu, rd, width, value ^ (1u64 << (width - 1)))
+        }
+        16 | 48 if rm == 2 => {
+            // FCVT: convert between single and double precision. Bit 22
+            // names the source size; the destination takes the other.
+            let value = read(cpu, rn)?;
+            cpu.rule("fcvt");
+            if double {
+                write_fp_reg(cpu, rd, 32, (f64::from_bits(value) as f32).to_bits() as u64)
+            } else {
+                write_fp_reg(cpu, rd, 64, (f32::from_bits(value as u32) as f64).to_bits())
+            }
+        }
+        48 if rm == 0 => {
+            // FABS: clear the sign bit.
+            let value = read(cpu, rn)?;
+            cpu.rule("fabs");
+            write_fp_reg(cpu, rd, width, value & !(1u64 << (width - 1)))
+        }
+        48 if rm == 1 => {
+            // FSQRT: square root.
+            let value = read(cpu, rn)?;
+            cpu.rule("fsqrt");
+            if double {
+                write_fp_reg(cpu, rd, 64, f64::from_bits(value).sqrt().to_bits())
+            } else {
+                write_reg(
+                    cpu,
+                    rd,
+                    32,
+                    f32::from_bits(value as u32).sqrt().to_bits() as u64,
+                )
+            }
+        }
+        8 => {
+            // FCMP/FCMPE: compare against a register or the 0.0 immediate.
+            let exclusive = op & (1 << 4) != 0;
+            let a = read(cpu, rn)?;
+            let b = if op & (1 << 3) != 0 {
+                0
+            } else {
+                read(cpu, rm)?
+            };
+            let (x, y) = if double {
+                (f64::from_bits(a), f64::from_bits(b))
+            } else {
+                (
+                    f32::from_bits(a as u32) as f64,
+                    f32::from_bits(b as u32) as f64,
+                )
+            };
+            cpu.rule(if exclusive { "fcmpe" } else { "fcmp" });
+            if x.is_nan() || y.is_nan() {
+                if exclusive {
+                    cpu.flag("N", true)?;
+                    cpu.flag("Z", false)?;
+                    cpu.flag("C", false)?;
+                    cpu.flag("V", false)
+                } else {
+                    cpu.flag("N", true)?;
+                    cpu.flag("Z", true)?;
+                    cpu.flag("C", true)?;
+                    cpu.flag("V", true)
+                }
+            } else if x == y {
+                cpu.flag("N", false)?;
+                cpu.flag("Z", true)?;
+                cpu.flag("C", true)?;
+                cpu.flag("V", false)
+            } else if x < y {
+                cpu.flag("N", false)?;
+                cpu.flag("Z", false)?;
+                cpu.flag("C", false)?;
+                cpu.flag("V", false)
+            } else {
+                cpu.flag("N", false)?;
+                cpu.flag("Z", false)?;
+                cpu.flag("C", true)?;
+                cpu.flag("V", false)
+            }
+        }
+        _ => Err(Stop::Unsupported),
+    }
+}
+
+/// FMOV (immediate): decode the 13-bit floating-point form and write it.
+/// The 0.0 encoding uses the second, shorter form.
+fn fmov_imm(cpu: &mut Machine<'_>, op: u32, rd: u32, double: bool, width: u8) -> Outcome<()> {
+    let imm = decode_fp_imm(op, double);
+    cpu.rule("fmov");
+    write_fp_reg(cpu, rd, width, imm)
+}
+
+/// Decode the 13-bit floating-point immediate used by FMOV. The
+/// exponent field (bits 19-16) encodes the exponent rotated by one
+/// bit and biased by 7, with the mantissa top bit in its low bit;
+/// the mantissa field (bits 15-8) holds the remaining 8 bits plus a
+/// fixed offset of 16. The field (7, 3) encodes 0.0 specially.
+fn decode_fp_imm(op: u32, double: bool) -> u64 {
+    let sign = (op >> 20) & 1;
+    let field = (op >> 16) & 0xf;
+    let mantissa = (op >> 8) & 0xff;
+    if field == 7 && mantissa == 3 {
+        return 0;
+    }
+    let mut exp = ((field >> 1) as i32 - 7).rem_euclid(8);
+    if exp > 3 {
+        exp -= 8;
+    }
+    let mantissa9 = ((field & 1) << 8) | mantissa;
+    let frac = (mantissa9 as f64 - 16.0) / 512.0;
+    let value = if sign == 1 { -1.0 } else { 1.0 } * (2f64).powi(exp) * (1.0 + frac);
+    if double {
+        value.to_bits()
+    } else {
+        (value as f32).to_bits() as u64
+    }
 }
 
 fn neon(cpu: &mut Machine<'_>, op: u32) -> Outcome<()> {

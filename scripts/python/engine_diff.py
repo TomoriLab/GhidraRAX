@@ -430,6 +430,9 @@ ARM_TEXTS = [
     "fadd v0.2d, v1.2d, v2.2d",
     "fsub v0.4s, v1.4s, v2.4s",
     "fmul v0.2d, v1.2d, v2.2d",
+    # Scalar FP forms are unit-tested only: Unicorn keeps the S/D
+    # register file independent of the X file, so X-seeded differential
+    # cases cannot observe them.
 ]
 X86_UNSUPPORTED = [
     "movdqa xmm0, xmm1",

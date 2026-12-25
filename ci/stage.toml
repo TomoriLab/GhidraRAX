@@ -288,6 +288,7 @@ required_tests = [
     "crates/rax-core/tests/sse_compare.rs",
     "crates/rax-core/tests/avx512_store.rs",
     "crates/rax-core/tests/amx_store.rs",
+    "crates/rax-core/tests/arm_fp.rs",
     "crates/rax-core/tests/values.rs",
     "crates/rax-protocol/tests/transport.rs",
     "crates/rax-ui/tests/inspector.rs",
@@ -367,7 +368,7 @@ required_tests = [
 "ci/analysis.toml" = "8807640afd2ef5e9b9ed7d5b33d6394ccbb337adeea604291a3ed0252c9cc666"
 "ci/architecture.toml" = "8d299a1a8ebea8811419070162dca1267832e6eeb999c3b162a7d69fd5c4f04a"
 "ci/cargo-notices.toml" = "f573fde6597e32021fabd88b66125619da42d30dcbb99c447388b7830a7a3030"
-"ci/red.toml" = "5fb81627707ae7b4465bc2c9aada0bdc414883f62f47e6883bf72f0d3d38971f"
+"ci/red.toml" = "0f95089b496a25858ae9ec9230b69aef29e7832c14f56c84a8c3cd7a32259c3e"
 "ci/third-party.toml" = "b49992e7af8c921dd7e3e03fdecf4c876af62532068a7bfe8984c8f778fc1b01"
 "ci/toolchains.toml" = "f34783756fcf778463fdca9e92e3f71ae8955a441ac589fb7ed587d8d8ac2306"
 "crates/rax-core/src/domain/instruction/qemu.rs" = "27f9ed07eb644cd809d6d5948b960252095010fa53453e22a2f02d7512c40ed0"
@@ -545,6 +546,7 @@ sse_shuffle = "rax-core"
 sse_compare = "rax-core"
 avx512_store = "rax-core"
 amx_store = "rax-core"
+arm_fp = "rax-core"
 values = "rax-core"
 transport = "rax-protocol"
 inspector = "rax-ui"
@@ -867,6 +869,33 @@ amx_store = [
     "tdpbuusd_uses_unsigned_operands",
     "unsupported_amx_store_form_is_rejected",
     "tilestore_error_paths",
+]
+arm_fp = [
+    "fadd_single_adds",
+    "fadd_double_adds",
+    "fsub_single_subtracts",
+    "fmul_double_multiplies",
+    "fdiv_single_divides",
+    "fmax_double_selects_max",
+    "fmin_single_selects_min",
+    "fneg_single_negates",
+    "fabs_double_clears_sign",
+    "fsqrt_single_computes_root",
+    "fmov_register_copies",
+    "fcvt_converts_double_to_single",
+    "fcvt_converts_single_to_double",
+    "fcmp_sets_flags_less",
+    "fcmp_sets_flags_equal",
+    "fcmp_sets_flags_greater",
+    "fcmp_sets_flags_unordered",
+    "fmov_immediate_single",
+    "fmov_immediate_double",
+    "unsupported_fp_form_is_rejected",
+    "fp_double_variants_and_error_paths",
+    "fcmp_error_and_immediate_paths",
+    "fcmp_flag_write_error_paths",
+    "fcmp_v_flag_write_error_paths",
+    "fp_last_branch_paths",
 ]
 arithmetic = [
     "requires_unicorn_sub_and_real_auxiliary_borrow",
