@@ -916,6 +916,8 @@ pub(super) fn execute(cpu: &mut Machine<'_>) -> Outcome<()> {
         divide(cpu, op)
     } else if (op >> 24) & 0x3f == 0b011011 && matches!((op >> 21) & 7, 2 | 6) {
         mul_high(cpu, op)
+    } else if (op >> 24) & 0x1f == 0b01110 && op >> 31 == 0 {
+        neon(cpu, op)
     } else if (op >> 27) & 7 == 0b101 {
         load_store_pair(cpu, op)
     } else if (op >> 27) & 7 == 0b111 && (op >> 24) & 1 == 1 && op & (1 << 26) == 0 {
@@ -934,4 +936,127 @@ pub(super) fn execute(cpu: &mut Machine<'_>) -> Outcome<()> {
     } else {
         Err(Stop::Unsupported)
     }
+}
+
+/// NEON (Advanced SIMD) vector register access. Vector registers are
+/// modeled as two 64-bit lanes: `V{n}.LO` and `V{n}.HI`.
+fn vreg_name(index: u32, lane: usize) -> String {
+    format!("V{index}.{}", if lane == 0 { "LO" } else { "HI" })
+}
+
+fn read_vreg(cpu: &Machine<'_>, index: u32, lane: usize) -> Outcome<u64> {
+    cpu.number(&vreg_name(index, lane), 64)
+}
+
+fn write_vreg(cpu: &mut Machine<'_>, index: u32, lane: usize, value: u64) -> Outcome<()> {
+    cpu.register(&vreg_name(index, lane), value)
+}
+
+/// Element-wise operation on a 64-bit lane with element size `size` bits.
+fn element_op(a: u64, b: u64, size: u32, op: fn(u64, u64) -> u64) -> u64 {
+    if size >= 64 {
+        return op(a, b);
+    }
+    let mut result = 0u64;
+    let mask = (1u64 << size) - 1;
+    let mut shift = 0;
+    while shift < 64 {
+        result |= (op((a >> shift) & mask, (b >> shift) & mask) & mask) << shift;
+        shift += size;
+    }
+    result
+}
+
+fn neon(cpu: &mut Machine<'_>, op: u32) -> Outcome<()> {
+    let q = op >> 30 != 0;
+    let lanes = if q { 2 } else { 1 };
+    let rd = op & 31;
+    let rn = (op >> 5) & 31;
+    let rm = (op >> 16) & 31;
+    let opcode = (op >> 10) & 0x3f;
+    let size_bits = (op >> 22) & 3;
+    // Three-same integer arithmetic: opcode 0x21, bit 29 selects ADD/SUB,
+    // bits 23-22 select the element size.
+    if opcode == 0x21 {
+        let size = [8u32, 16, 32, 64][size_bits as usize];
+        let rule = if (op >> 29) & 1 != 0 { "sub" } else { "add" };
+        cpu.rule(rule);
+        for lane in 0..lanes {
+            let a = read_vreg(cpu, rn, lane)?;
+            let b = read_vreg(cpu, rm, lane)?;
+            let result = if rule == "add" {
+                element_op(a, b, size, |x, y| x.wrapping_add(y))
+            } else {
+                element_op(a, b, size, |x, y| x.wrapping_sub(y))
+            };
+            write_vreg(cpu, rd, lane, result)?;
+        }
+        return Ok(());
+    }
+    // Three-same logical: opcode 0x07, always 8-bit elements.
+    if opcode == 0x07 {
+        let rule = if (op >> 29) & 1 != 0 {
+            "eor"
+        } else if (op >> 23) & 1 != 0 {
+            "orr"
+        } else {
+            "and"
+        };
+        cpu.rule(rule);
+        for lane in 0..lanes {
+            let a = read_vreg(cpu, rn, lane)?;
+            let b = read_vreg(cpu, rm, lane)?;
+            let result = match rule {
+                "and" => element_op(a, b, 8, |x, y| x & y),
+                "orr" => element_op(a, b, 8, |x, y| x | y),
+                _ => element_op(a, b, 8, |x, y| x ^ y),
+            };
+            write_vreg(cpu, rd, lane, result)?;
+        }
+        return Ok(());
+    }
+    // Three-same FP: opcode 0x35 (FADD/FSUB) or 0x37 (FMUL); bit 23
+    // selects the variant, bit 22 selects single (0) or double (1).
+    if opcode == 0x35 || opcode == 0x37 {
+        let double = (op >> 22) & 1 == 1;
+        let rule = if opcode == 0x37 {
+            "fmul"
+        } else if (op >> 23) & 1 != 0 {
+            "fsub"
+        } else {
+            "fadd"
+        };
+        cpu.rule(rule);
+        for lane in 0..lanes {
+            let a = read_vreg(cpu, rn, lane)?;
+            let b = read_vreg(cpu, rm, lane)?;
+            let result = if double {
+                let x = f64::from_bits(a);
+                let y = f64::from_bits(b);
+                (match rule {
+                    "fadd" => x + y,
+                    "fsub" => x - y,
+                    _ => x * y,
+                })
+                .to_bits()
+            } else {
+                // Single precision: two 32-bit elements per 64-bit lane.
+                let mut result = 0u64;
+                for shift in [0u32, 32] {
+                    let x = f32::from_bits(((a >> shift) & 0xffff_ffff) as u32);
+                    let y = f32::from_bits(((b >> shift) & 0xffff_ffff) as u32);
+                    let value = match rule {
+                        "fadd" => x + y,
+                        "fsub" => x - y,
+                        _ => x * y,
+                    };
+                    result |= (value.to_bits() as u64) << shift;
+                }
+                result
+            };
+            write_vreg(cpu, rd, lane, result)?;
+        }
+        return Ok(());
+    }
+    Err(Stop::Unsupported)
 }
