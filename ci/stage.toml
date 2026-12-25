@@ -284,6 +284,7 @@ required_tests = [
     "crates/rax-core/tests/avx512.rs",
     "crates/rax-core/tests/amx.rs",
     "crates/rax-core/tests/avx10.rs",
+    "crates/rax-core/tests/sse_shuffle.rs",
     "crates/rax-core/tests/values.rs",
     "crates/rax-protocol/tests/transport.rs",
     "crates/rax-ui/tests/inspector.rs",
@@ -363,7 +364,7 @@ required_tests = [
 "ci/analysis.toml" = "8807640afd2ef5e9b9ed7d5b33d6394ccbb337adeea604291a3ed0252c9cc666"
 "ci/architecture.toml" = "8d299a1a8ebea8811419070162dca1267832e6eeb999c3b162a7d69fd5c4f04a"
 "ci/cargo-notices.toml" = "f573fde6597e32021fabd88b66125619da42d30dcbb99c447388b7830a7a3030"
-"ci/red.toml" = "fc7534c06965e268c6f3bb819fd968f67cb99f01c7a10a1ca232c76fc4b32fb2"
+"ci/red.toml" = "1ae57c995b81f0b4579c0924fd9464026333d87880f8e0964e026d36c0dd82ab"
 "ci/third-party.toml" = "b49992e7af8c921dd7e3e03fdecf4c876af62532068a7bfe8984c8f778fc1b01"
 "ci/toolchains.toml" = "f34783756fcf778463fdca9e92e3f71ae8955a441ac589fb7ed587d8d8ac2306"
 "crates/rax-core/src/domain/instruction/qemu.rs" = "27f9ed07eb644cd809d6d5948b960252095010fa53453e22a2f02d7512c40ed0"
@@ -537,6 +538,7 @@ neon = "rax-core"
 avx512 = "rax-core"
 amx = "rax-core"
 avx10 = "rax-core"
+sse_shuffle = "rax-core"
 values = "rax-core"
 transport = "rax-protocol"
 inspector = "rax-ui"
@@ -775,6 +777,37 @@ avx10 = [
     "vaddps_masked_merges_elements",
     "avx10_error_paths",
     "vaddps_masked_zeroing",
+]
+sse_shuffle = [
+    "pshufd_shuffles_dwords",
+    "punpcklbw_interleaves_low_bytes",
+    "punpcklqdq_interleaves_low_qwords",
+    "punpckhbw_interleaves_high_bytes",
+    "pand_ands_lanes",
+    "pandn_andn_lanes",
+    "por_ors_lanes",
+    "psrlw_shifts_words_right",
+    "psrlw_imm_shifts_words_right",
+    "pslld_shifts_dwords_left",
+    "psrlq_shifts_qwords_right",
+    "psrldq_shifts_bytes_right",
+    "pmovmskb_moves_sign_bits",
+    "packssdw_packs_signed_words",
+    "pavgb_averages_bytes",
+    "pmulhw_multiplies_high_words",
+    "psadbw_sums_absolute_differences",
+    "unsupported_shuffle_form_is_rejected",
+    "punpck_variants",
+    "shift_variants",
+    "shuffle_error_paths",
+    "shuffle_hi_lane_error_paths",
+    "pmullw_and_pmullw_error_paths",
+    "shuffle_final_hi_error_paths",
+    "shuffle_lo_write_error_paths",
+    "shuffle_last_branch_paths",
+    "shuffle_final_second_regions",
+    "shuffle_lo_read_error_paths",
+    "psrlw_imm8_count_at_least_size_zeroes",
 ]
 arithmetic = [
     "requires_unicorn_sub_and_real_auxiliary_borrow",

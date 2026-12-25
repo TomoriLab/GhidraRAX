@@ -107,6 +107,35 @@ fn modrm_needed(opcode: u8, opcode2: Option<u8>) -> bool {
                 | 0xfb
                 | 0xfd
                 | 0x6f
+                | 0x60
+                | 0x61
+                | 0x62
+                | 0x68
+                | 0x69
+                | 0x6a
+                | 0x6b
+                | 0x6c
+                | 0x6d
+                | 0x70
+                | 0x71
+                | 0x72
+                | 0x73
+                | 0xd1
+                | 0xd2
+                | 0xd3
+                | 0xd5
+                | 0xd7
+                | 0xdb
+                | 0xdf
+                | 0xe0
+                | 0xe1
+                | 0xe2
+                | 0xe5
+                | 0xeb
+                | 0xf1
+                | 0xf2
+                | 0xf3
+                | 0xf6
                 | 0x01
                 | 0x03
                 | 0x1e
@@ -163,6 +192,7 @@ fn imm_size(
     if let Some(second) = opcode2 {
         return match second {
             0x80..=0x8f => Some(4),
+            0x70 | 0x71 | 0x72 | 0x73 => Some(1),
             _ => None,
         };
     }

@@ -1991,6 +1991,353 @@ fn dispatch_two(cpu: &mut Machine<'_>, decoded: &Decoded, second: u8, width: u8)
             write_xmm_lo(cpu, dst, sub_elements(read_xmm_lo(cpu, dst)?, lo, 16))?;
             write_xmm_hi(cpu, dst, sub_elements(read_xmm_hi(cpu, dst)?, hi, 16))
         }
+        0x70 => {
+            // PSHUFD: select four dwords from the source by imm8.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+            let words = [lo & 0xffff_ffff, lo >> 32, hi & 0xffff_ffff, hi >> 32];
+            let imm = decoded.imm as u8;
+            cpu.rule("pshufd");
+            let pick = |shift: u32| words[((imm >> shift) & 3) as usize];
+            write_xmm_lo(cpu, dst, pick(0) | (pick(2) << 32))?;
+            write_xmm_hi(cpu, dst, pick(4) | (pick(6) << 32))
+        }
+        0x60 | 0x61 | 0x62 | 0x68 | 0x69 | 0x6a | 0x6c | 0x6d => {
+            // PUNPCK*: interleave low or high parts of dest and source.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let (dlo, dhi) = (read_xmm_lo(cpu, dst)?, read_xmm_hi(cpu, dst)?);
+            let (slo, shi) = read_xmm_rm(cpu, decoded)?;
+            let (size, high) = match second {
+                0x60 | 0x68 => (8u32, second == 0x68),
+                0x61 | 0x69 => (16, second == 0x69),
+                0x62 | 0x6a => (32, second == 0x6a),
+                _ => (64, second == 0x6d),
+            };
+            let rule = match second {
+                0x60 => "punpcklbw",
+                0x68 => "punpckhbw",
+                0x61 => "punpcklwd",
+                0x69 => "punpckhwd",
+                0x62 => "punpckldq",
+                0x6a => "punpckhdq",
+                0x6c => "punpcklqdq",
+                _ => "punpckhqdq",
+            };
+            cpu.rule(rule);
+            if size == 64 {
+                // Qword unpack: lane 0 is dest's low qword, lane 1 is
+                // the source's low qword (or the high qwords).
+                let (d, s) = if high { (dhi, shi) } else { (dlo, slo) };
+                write_xmm_lo(cpu, dst, d)?;
+                return write_xmm_hi(cpu, dst, s);
+            }
+            let per = 64 / size;
+            let half = per / 2;
+            let mut out = [0u64; 2];
+            for lane in 0..2 {
+                // Low variants interleave each 64-bit lane's low half;
+                // high variants interleave the high half of the whole
+                // 128-bit operand (both output lanes come from dhi/shi).
+                let (d, s) = if high {
+                    (dhi, shi)
+                } else if lane == 0 {
+                    (dlo, slo)
+                } else {
+                    (dhi, shi)
+                };
+                let mut value = 0u64;
+                for i in 0..half {
+                    let di = if high && lane == 1 { i + half } else { i };
+                    value |= ((d >> (di * size)) & ((1u64 << size) - 1)) << (i * 2 * size);
+                    value |= ((s >> (di * size)) & ((1u64 << size) - 1)) << ((i * 2 + 1) * size);
+                }
+                out[lane] = value;
+            }
+            write_xmm_lo(cpu, dst, out[0])?;
+            write_xmm_hi(cpu, dst, out[1])
+        }
+        0xdb | 0xdf | 0xeb => {
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+            cpu.rule(match second {
+                0xdb => "pand",
+                0xdf => "pandn",
+                _ => "por",
+            });
+            let op = |a: u64, b: u64| match second {
+                0xdb => a & b,
+                0xdf => !a & b,
+                _ => a | b,
+            };
+            write_xmm_lo(cpu, dst, op(read_xmm_lo(cpu, dst)?, lo))?;
+            write_xmm_hi(cpu, dst, op(read_xmm_hi(cpu, dst)?, hi))
+        }
+        0xd1 | 0xd2 | 0xd3 | 0xf1 | 0xf2 | 0xf3 => {
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let count = (read_xmm_rm(cpu, decoded)?.0 & 0xff) as u32;
+            let (size, left, signed) = match second {
+                0xd1 => (16u32, false, false),
+                0xd2 => (32, false, false),
+                0xd3 => (64, false, false),
+                0xf1 => (16, true, false),
+                0xf2 => (32, true, false),
+                _ => (64, true, false),
+            };
+            cpu.rule(match second {
+                0xd1 => "psrlw",
+                0xd2 => "psrld",
+                0xd3 => "psrlq",
+                0xf1 => "psllw",
+                0xf2 => "pslld",
+                _ => "psllq",
+            });
+            let _ = signed;
+            let shift = |value: u64| {
+                if size >= 64 {
+                    return if left {
+                        value << count.min(63)
+                    } else {
+                        value >> count.min(63)
+                    };
+                }
+                let mut result = 0u64;
+                let mask = (1u64 << size) - 1;
+                let mut shift = 0;
+                while shift < 64 {
+                    let element = (value >> shift) & mask;
+                    let shifted = if count >= size {
+                        0
+                    } else if left {
+                        element << count
+                    } else {
+                        element >> count
+                    };
+                    result |= (shifted & mask) << shift;
+                    shift += size;
+                }
+                result
+            };
+            let (lo, hi) = (read_xmm_lo(cpu, dst)?, read_xmm_hi(cpu, dst)?);
+            write_xmm_lo(cpu, dst, shift(lo))?;
+            write_xmm_hi(cpu, dst, shift(hi))
+        }
+        0x71 | 0x72 | 0x73 => {
+            // Shift by imm8: reg field selects the sub-operation, rm is
+            // the register.
+            let Rm::Register(dst) = decoded.rm else {
+                return Err(Stop::Unsupported);
+            };
+            let count = decoded.imm as u32;
+            let (size, left, rule) = match (second, decoded.reg & 7) {
+                (0x71, 2) => (16u32, false, "psrlw"),
+                (0x71, 4) => (16, false, "psraw"),
+                (0x71, 6) => (16, true, "psllw"),
+                (0x72, 2) => (32, false, "psrld"),
+                (0x72, 4) => (32, false, "psrad"),
+                (0x72, 6) => (32, true, "pslld"),
+                (0x73, 2) => (64, false, "psrlq"),
+                (0x73, 3) => (0, false, "psrldq"),
+                (0x73, 6) => (64, true, "psllq"),
+                (0x73, 7) => (0, true, "pslldq"),
+                _ => return Err(Stop::Unsupported),
+            };
+            cpu.rule(rule);
+            let (lo, hi) = (read_xmm_lo(cpu, dst)?, read_xmm_hi(cpu, dst)?);
+            if size == 0 {
+                // Byte-level shift across the whole 128-bit register.
+                let bytes = [lo.to_le_bytes(), hi.to_le_bytes()].concat();
+                let mut out = [0u8; 16];
+                for i in 0..16usize {
+                    let src = if left {
+                        i.checked_sub(count as usize)
+                    } else {
+                        i.checked_add(count as usize)
+                    };
+                    if let Some(index) = src.filter(|index| *index < 16) {
+                        out[i] = bytes[index];
+                    }
+                }
+                write_xmm_lo(cpu, dst, u64::from_le_bytes(out[..8].try_into().unwrap()))?;
+                write_xmm_hi(cpu, dst, u64::from_le_bytes(out[8..].try_into().unwrap()))
+            } else {
+                let shift = |value: u64| {
+                    if size >= 64 {
+                        return if left {
+                            value << count.min(63)
+                        } else {
+                            value >> count.min(63)
+                        };
+                    }
+                    let mut result = 0u64;
+                    let mask = (1u64 << size) - 1;
+                    let mut shift = 0;
+                    while shift < 64 {
+                        let element = (value >> shift) & mask;
+                        let shifted = if left {
+                            if count >= size { 0 } else { element << count }
+                        } else if rule.ends_with("raw") || rule.ends_with("rad") {
+                            let sign = element >> (size - 1) != 0;
+                            if count >= size {
+                                if sign { mask } else { 0 }
+                            } else {
+                                let shifted = element >> count;
+                                if sign {
+                                    shifted | (mask << (size - count))
+                                } else {
+                                    shifted
+                                }
+                            }
+                        } else if count >= size {
+                            0
+                        } else {
+                            element >> count
+                        };
+                        result |= (shifted & mask) << shift;
+                        shift += size;
+                    }
+                    result
+                };
+                write_xmm_lo(cpu, dst, shift(lo))?;
+                write_xmm_hi(cpu, dst, shift(hi))
+            }
+        }
+        0xd7 => {
+            // PMOVMSKB: move the sign bits of the source to a GPR.
+            let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+            cpu.rule("pmovmskb");
+            let mut mask = 0u32;
+            for (value, lane) in [(lo, 0u32), (hi, 8u32)] {
+                for i in 0..8u32 {
+                    if value >> (i * 8 + 7) & 1 != 0 {
+                        mask |= 1u32 << (lane + i);
+                    }
+                }
+            }
+            write_reg(cpu, decoded.reg, 32, u64::from(mask), decoded.rex)
+        }
+        0x6b => {
+            // PACKSSDW: pack signed dwords into signed words, saturating.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let (dlo, dhi) = (read_xmm_lo(cpu, dst)?, read_xmm_hi(cpu, dst)?);
+            let (slo, shi) = read_xmm_rm(cpu, decoded)?;
+            cpu.rule("packssdw");
+            let pack = |values: [u64; 4]| -> u64 {
+                let mut result = 0u64;
+                for (i, value) in values.iter().enumerate() {
+                    let word = (*value as i32).clamp(i16::MIN as i32, i16::MAX as i32) as u16;
+                    result |= (word as u64) << (i * 16);
+                }
+                result
+            };
+            write_xmm_lo(
+                cpu,
+                dst,
+                pack([dlo & 0xffff_ffff, dlo >> 32, slo & 0xffff_ffff, slo >> 32]),
+            )?;
+            write_xmm_hi(
+                cpu,
+                dst,
+                pack([dhi & 0xffff_ffff, dhi >> 32, shi & 0xffff_ffff, shi >> 32]),
+            )
+        }
+        0xe0 => {
+            // PAVGB: average unsigned bytes with rounding.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+            cpu.rule("pavgb");
+            let avg = |a: u64, b: u64| {
+                let mut result = 0u64;
+                for i in 0..8 {
+                    let value = (((a >> (i * 8)) & 0xff) + ((b >> (i * 8)) & 0xff) + 1) >> 1;
+                    result |= value << (i * 8);
+                }
+                result
+            };
+            write_xmm_lo(cpu, dst, avg(read_xmm_lo(cpu, dst)?, lo))?;
+            write_xmm_hi(cpu, dst, avg(read_xmm_hi(cpu, dst)?, hi))
+        }
+        0xd5 => {
+            // PMULLW: low 16 bits of signed 16x16 products.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+            cpu.rule("pmullw");
+            let mul = |a: u64, b: u64| {
+                let mut result = 0u64;
+                for i in 0..4 {
+                    let x = ((a >> (i * 16)) & 0xffff) as u16 as i16 as i32;
+                    let y = ((b >> (i * 16)) & 0xffff) as u16 as i16 as i32;
+                    result |= (((x * y) & 0xffff) as u64) << (i * 16);
+                }
+                result
+            };
+            write_xmm_lo(cpu, dst, mul(read_xmm_lo(cpu, dst)?, lo))?;
+            write_xmm_hi(cpu, dst, mul(read_xmm_hi(cpu, dst)?, hi))
+        }
+        0xe1 | 0xe2 => {
+            // PSRAW/PSRAD: arithmetic shift right by the low byte.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let count = (read_xmm_rm(cpu, decoded)?.0 & 0xff) as u32;
+            let size = if second == 0xe1 { 16u32 } else { 32 };
+            cpu.rule(if second == 0xe1 { "psraw" } else { "psrad" });
+            let shift = |value: u64| {
+                let mut result = 0u64;
+                let mask = (1u64 << size) - 1;
+                let mut shift = 0;
+                while shift < 64 {
+                    let element = (value >> shift) & mask;
+                    let sign = element >> (size - 1) != 0;
+                    let shifted = if count >= size {
+                        if sign { mask } else { 0 }
+                    } else {
+                        let shifted = element >> count;
+                        if sign {
+                            shifted | (mask << (size - count))
+                        } else {
+                            shifted
+                        }
+                    };
+                    result |= (shifted & mask) << shift;
+                    shift += size;
+                }
+                result
+            };
+            let (lo, hi) = (read_xmm_lo(cpu, dst)?, read_xmm_hi(cpu, dst)?);
+            write_xmm_lo(cpu, dst, shift(lo))?;
+            write_xmm_hi(cpu, dst, shift(hi))
+        }
+        0xe5 => {
+            // PMULHW: high 16 bits of signed 16x16 products.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+            cpu.rule("pmulhw");
+            let mul = |a: u64, b: u64| {
+                let mut result = 0u64;
+                for i in 0..4 {
+                    let x = ((a >> (i * 16)) & 0xffff) as u16 as i16 as i32;
+                    let y = ((b >> (i * 16)) & 0xffff) as u16 as i16 as i32;
+                    result |= (((x * y) >> 16) as u16 as u64) << (i * 16);
+                }
+                result
+            };
+            write_xmm_lo(cpu, dst, mul(read_xmm_lo(cpu, dst)?, lo))?;
+            write_xmm_hi(cpu, dst, mul(read_xmm_hi(cpu, dst)?, hi))
+        }
+        0xf6 => {
+            // PSADBW: sum of absolute byte differences per 64-bit lane.
+            let dst = decoded.reg | u8::from(decoded.rex & 4 != 0) << 3;
+            let (lo, hi) = read_xmm_rm(cpu, decoded)?;
+            cpu.rule("psadbw");
+            let sum = |a: u64, b: u64| -> u64 {
+                (0..8)
+                    .map(|i| {
+                        (((a >> (i * 8)) & 0xff) as i32 - ((b >> (i * 8)) & 0xff) as i32)
+                            .unsigned_abs() as u64
+                    })
+                    .sum()
+            };
+            write_xmm_lo(cpu, dst, sum(read_xmm_lo(cpu, dst)?, lo))?;
+            write_xmm_hi(cpu, dst, sum(read_xmm_hi(cpu, dst)?, hi))
+        }
         _ => Err(Stop::Unsupported),
     }
 }
